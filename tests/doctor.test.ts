@@ -107,7 +107,7 @@ describe("copy-typst", () => {
 describe("template-guard", () => {
   it("fails while a product has the client key example, except in the template itself", () => {
     expect(templateGuardProblems([{ productKey: "a", clientKey: "example" }, { productKey: "b", clientKey: "acme" }])).toStrictEqual([
-      'products/a still has the template\'s client key "example": run the template\'s set-up (npm run init), or set the client\'s own key',
+      'products/a still has the template\'s client key "example": run the template\'s set-up (npm run init)',
     ]);
     expect([isTemplate(["--template"], {}), isTemplate([], { ILLUSTRATA_IS_TEMPLATE: "true" }), isTemplate([], { ILLUSTRATA_IS_TEMPLATE: "false" })]).toStrictEqual([true, true, false]);
     const root = clientRepository();

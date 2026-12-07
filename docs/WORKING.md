@@ -73,7 +73,8 @@ Files: `data.ts`, `product.ts`, the model's schema (`modelSchema()` in
    `modelVersion`, then
    `npx --no-install illustrations approve-fixtures <product>` and read the
    diff. To print the value as well, add it to the document's template, then
-   follow "Change wording or layout on a page" below for its label and the approved page text.
+   follow "Change wording or layout on a page" below for its label and the
+   approved page text.
 4. List it in `responseData` in the product's `response.ts`: a name, and
    the path to the value in the model. For example, once steps 1 to 3
    have added an `oldestOwnerAge` Num to the model's `summary`,
