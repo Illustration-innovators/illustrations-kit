@@ -1,5 +1,12 @@
 # @illustrata/illustrations-kit
 
+## 0.1.1
+
+### Patch Changes
+
+- First version published from GitHub. README: npm's deadline for a new trusted
+  publisher. No change to commands, checks or release IDs.
+
 ## 0.1.0
 
 ### Minor Changes
