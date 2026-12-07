@@ -79,7 +79,7 @@ export function bundledFileProblems(repoRoot: string, meta: Metafile): string[] 
     const real = realPath(resolve(repoRoot, input));
     const path = real === null ? input : relative(repoRoot, real).split(sep).join("/");
     if (name !== undefined) out.push(`${KIT_NAME}'s ${name}${from}: mapping code may use only ${ALLOWED}`);
-    else if (path.includes(`node_modules/${KIT_NAME}/`)) out.push(`${path}${from}: a different copy of the kit from the one running (${KIT_ROOT}); run the repository's own with npx illustrations`);
+    else if (path.includes(`node_modules/${KIT_NAME}/`)) out.push(`${path}${from}: a different copy of the kit from the one running (${KIT_ROOT}); run the repository's own with npx --no-install illustrations`);
     else if (path.split("/").includes("node_modules")) out.push(`${path}${from}: mapping code may not use an npm package`);
     else if (real === null || !inside(repoRoot, real)) out.push(`${path}${from}: is not a file of this repository`);
   }

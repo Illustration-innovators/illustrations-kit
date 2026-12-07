@@ -95,7 +95,7 @@ describe("copy-typst", () => {
     const lib = join(root, "products", sampleKey, "documents", "illustration", "lib", "review.typ");
     expect(await copyReviewTyp(root, sampleKey)).toMatch(/is already the kit's$/);
     writeFileSync(lib, "// older\n");
-    expect(await missing(root)).toStrictEqual([`products/${sampleKey}/documents/illustration/lib/review.typ is not the installed kit's; run npx illustrations copy-typst ${sampleKey}`]);
+    expect(await missing(root)).toStrictEqual([`products/${sampleKey}/documents/illustration/lib/review.typ is not the installed kit's; run npx --no-install illustrations copy-typst ${sampleKey}`]);
     expect(illustrations(root, ["copy-typst"]).stdout).toBe(`products/${sampleKey}/documents/illustration/lib/review.typ replaced. The product's release ID changes.\n`);
     expect(readFileSync(lib).equals(readFileSync(join(kitRoot, "typst", "review.typ")))).toBe(true);
     rmSync(join(lib, ".."), { recursive: true });
@@ -226,7 +226,7 @@ describe("doctor --online", () => {
   });
 
   it.each<[string, Record<string, string | Error>, RegExp]>([
-    ["an older kit", { [`npm view ${KIT_NAME} version`]: "99.1.0" }, /99\.1\.0 is the latest; run npx illustrations upgrade 99\.1\.0$/],
+    ["an older kit", { [`npm view ${KIT_NAME} version`]: "99.1.0" }, /99\.1\.0 is the latest; run npx --no-install illustrations upgrade 99\.1\.0$/],
     ["another repository", { "gh repo view": JSON.stringify({ nameWithOwner: "sample-org/renamed", defaultBranchRef: { name: "main" } }) }, /sourceRepository is sample-org\/sample-illustrations, but this GitHub repository is sample-org\/renamed/],
     ["another default branch", { "gh repo view": JSON.stringify({ nameWithOwner: SOURCE_REPOSITORY, defaultBranchRef: { name: "trunk" } }) }, /^The default branch is trunk/],
     ["a missing variable", { [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: PUBLISH_VARIABLES.slice(1).join("\n") }, /^Variable DEFINITION_PUBLISH_ENABLED does not exist/],

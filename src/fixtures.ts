@@ -6,7 +6,7 @@
                          request, Coherent's response_data.outputs and
                          response_meta, as captured
    <case>.model.json     the whole model for the case, written only by
-                         `npx illustrations approve-fixtures`
+                         `npx --no-install illustrations approve-fixtures`
    <case>.expected.json  optional, product-specific expected values
    context.json          { "preparedOn": "yyyy-mm-dd" }: the date the cases
                          were captured, used as context.preparedOn

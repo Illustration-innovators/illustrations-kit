@@ -86,7 +86,7 @@ export function documentOf(repoRoot: string, product: Pick<AnyProductDefinition,
 /** The approved model of a saved case, as the text the Typst program gets. */
 export function caseModelText(productDir: string, caseName: string): string {
   const path = join(fixturesDir(productDir), `${caseName}.model.json`);
-  if (!existsSync(path)) throw new Error(`fixtures/${caseName}.model.json does not exist: run npx illustrations approve-fixtures`);
+  if (!existsSync(path)) throw new Error(`fixtures/${caseName}.model.json does not exist: run npx --no-install illustrations approve-fixtures`);
   return readFileSync(path, "utf8");
 }
 

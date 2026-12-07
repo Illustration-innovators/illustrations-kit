@@ -1,8 +1,8 @@
 # Reusable workflow: the whole CI of a client's illustrations repository, so
 # the repository's own ci.yml is a few lines and every repository gets CI
 # fixes through a kit upgrade. Called at the tag of the installed kit
-# (npx illustrations sync keeps it in step; npx illustrations check-workflows
-# refuses any other):
+# (npx --no-install illustrations sync keeps it in step, and
+# npx --no-install illustrations check-workflows refuses any other):
 #
 #   jobs:
 #     ci:

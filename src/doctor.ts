@@ -57,7 +57,7 @@ function packageChecks(repoRoot: string): CheckResult[] {
   const dependencies = { ...(isObject(pkg.dependencies) ? pkg.dependencies : {}), ...(isObject(pkg.devDependencies) ? pkg.devDependencies : {}) };
   const pin = dependencies[KIT_NAME];
   if (typeof pin !== "string") out.push(missing(`package.json does not list ${KIT_NAME}`));
-  else if (!EXACT_VERSION.test(pin)) out.push(missing(`package.json has ${KIT_NAME} at "${pin}"; pin an exact version (npx illustrations upgrade <version>)`));
+  else if (!EXACT_VERSION.test(pin)) out.push(missing(`package.json has ${KIT_NAME} at "${pin}"; pin an exact version (npx --no-install illustrations upgrade <version>)`));
   else if (pin !== KIT_VERSION) out.push(missing(`package.json pins ${KIT_NAME} ${pin}, but ${KIT_VERSION} is installed; run npm ci`));
   else out.push(ok(`${KIT_NAME} is pinned to ${pin}`));
   if (pkg.type !== "module") out.push(missing('package.json needs "type": "module"'));
@@ -117,7 +117,7 @@ async function productChecks(repoRoot: string, template: boolean): Promise<{ res
       const doc = await reviewedDocument(repoRoot, key);
       const state = reviewTypState(doc.dir);
       const file = `products/${key}/documents/${doc.name}/lib/review.typ`;
-      results.push(state === "current" ? ok(`${file} is the kit's`) : missing(`${file} is ${state === "missing" ? "missing" : "not the installed kit's"}; run npx illustrations copy-typst ${key}`));
+      results.push(state === "current" ? ok(`${file} is the kit's`) : missing(`${file} is ${state === "missing" ? "missing" : "not the installed kit's"}; run npx --no-install illustrations copy-typst ${key}`));
     } catch (error) {
       results.push(missing(`products/${key}: ${messageOf(error)}`));
     }
@@ -147,7 +147,7 @@ export async function doctorChecks(repoRoot: string, options: { template?: boole
     ...products.results,
     ...typstChecks(products.engines),
     ...(workflows.length ? workflows.map((p) => missing(`${p.file}${p.line ? `:${p.line}` : ""}: ${p.message}`)) : [ok("The workflows follow the rules (check-workflows)")]),
-    ...(sync.length ? sync.map((p) => missing(`${p}; run npx illustrations sync`)) : [ok(`In step with kit ${KIT_VERSION} (sync)`)]),
+    ...(sync.length ? sync.map((p) => missing(`${p}; run npx --no-install illustrations sync`)) : [ok(`In step with kit ${KIT_VERSION} (sync)`)]),
     ...rootFileChecks(repoRoot),
   ];
 }
@@ -180,7 +180,7 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
   try {
     const latest = run("npm", ["view", KIT_NAME, "version"]).trim();
     if (!EXACT_VERSION.test(latest)) out.push(info(`npm gave no version of ${KIT_NAME}; not checked`));
-    else if (olderVersion(installed, latest)) out.push(missing(`${KIT_NAME} ${installed} is installed and ${latest} is the latest; run npx illustrations upgrade ${latest}`));
+    else if (olderVersion(installed, latest)) out.push(missing(`${KIT_NAME} ${installed} is installed and ${latest} is the latest; run npx --no-install illustrations upgrade ${latest}`));
     else out.push(ok(`${KIT_NAME} ${installed} is the latest`));
   } catch {
     out.push(info(`Could not ask npm for the latest ${KIT_NAME}; not checked`));

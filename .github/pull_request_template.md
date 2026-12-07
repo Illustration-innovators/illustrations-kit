@@ -10,6 +10,6 @@
 ## Compatibility
 
 - [ ] `npm run ci` passes
-- [ ] A changeset describes the change (`npx changeset`), or no client repository would notice it
+- [ ] A changeset describes the change (`npm run changeset`), or no client repository would notice it
 - [ ] Portal change needed first? Name it, or "none":
 - [ ] Nothing private (AGENTS.md, "Public repository")

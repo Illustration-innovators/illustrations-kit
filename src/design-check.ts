@@ -13,7 +13,7 @@
      banners and info rows, also for a case rendered on its base case's
      answers as the review tool does (src/release.ts, designModelsFor).
 
-   `npx illustrations build-release` runs it for every product with review.ts. It
+   `npx --no-install illustrations build-release` runs it for every product with review.ts. It
    needs Typst; `--skip-design-print` skips it. The publish job
    skips it: it installs no Typst, and runs only after the test job, whose
    build prints the same models. */

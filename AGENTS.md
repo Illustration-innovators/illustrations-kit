@@ -68,6 +68,13 @@ repository is public). The whole file is checked against the installed kit
 in a private repository. Never edit it here: the platform's file changes
 first, then this copy and its pinned SHA-256.
 
+### How the command is written
+
+Every document, message and workflow says `npx --no-install illustrations`,
+never without the flag: the name `illustrations` on npm is not ours, and npx
+would download and run whatever has it. The same for any other command run
+through npx here. `tests/cli.test.ts` checks.
+
 ### The project's root
 
 Nothing may find the client's repository from the kit's own location.
@@ -121,5 +128,5 @@ on the oldest supported Node too (22.14.0), where Node cannot load
 TypeScript by itself.
 
 Add a changeset for anything a client repository would notice
-(`npx changeset`). Plain comments and documents. Exact versions for every
+(`npm run changeset`). Plain comments and documents. Exact versions for every
 dependency.

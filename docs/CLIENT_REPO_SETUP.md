@@ -44,7 +44,7 @@ What a finished repository has, whichever way it was made:
 | `.gitattributes` | at least `* text=auto eol=lf`, `*.ttf binary`, `*.otf binary`, `*.png binary` |
 | `.gitignore` | at least `node_modules/`, `dist/`, `.env` |
 | `.nvmrc` | `22` (Node 22.14 or later) |
-| `AGENTS.md` | the client's own rules, then the kit's shared section, which `npx illustrations sync` writes |
+| `AGENTS.md` | the client's own rules, then the kit's shared section, which `npx --no-install illustrations sync` writes |
 | `README.md` | what the repository holds, for people |
 
 ### `package.json`
@@ -160,18 +160,19 @@ jobs:
       bucket: ${{ vars.DEFINITION_BUCKET }}
 ```
 
-Both exactly as shown, at the installed kit's version: `npx illustrations
-sync` sets the tags, and `npx illustrations check-workflows` refuses
-anything else (`docs/PUBLISHING.md`, "Checks on the workflows").
+Both exactly as shown, at the installed kit's version:
+`npx --no-install illustrations sync` sets the tags, and
+`npx --no-install illustrations check-workflows` refuses anything else
+(`docs/PUBLISHING.md`, "Checks on the workflows").
 
 ### Check it
 
 With Typst 0.15.1 installed:
 
 ```bash
-npx illustrations sync
-npx illustrations doctor
-npm test && npm run typecheck && npx illustrations build-release
+npx --no-install illustrations sync
+npx --no-install illustrations doctor
+npm test && npm run typecheck && npx --no-install illustrations build-release
 ```
 
 ## 3. GitHub settings, before any AWS role (developer with admin rights, or maintainer)
@@ -213,7 +214,7 @@ None is a secret, and the workflows use no secrets.
 ## 5. Check the settings (developer)
 
 ```bash
-npx illustrations doctor --online
+npx --no-install illustrations doctor --online
 ```
 
 It asks npm whether the kit is the latest and, through GitHub's `gh`
@@ -245,5 +246,5 @@ For a repository that carries its own copy of the kit in `kit/`:
    import from the kit"). The design suite takes the repository's root:
    `designCaseSuite(repoRoot, "<key>", ...)`, with
    `repoRoot = findProjectRoot(import.meta.url)`.
-4. `npx illustrations sync`, `doctor`, the tests and the build. Every release
-   ID must be the one from step 1.
+4. `npx --no-install illustrations sync`, `doctor`, the tests and the build.
+   Every release ID must be the one from step 1.

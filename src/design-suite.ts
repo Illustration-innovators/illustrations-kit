@@ -58,7 +58,7 @@ export async function designCaseSuite(repoRoot: string, productKey: string, opti
       expect(models.filter((m) => m.base === m.name).map((m) => m.name)).toEqual(cases);
     });
 
-    it("carries lib/review.typ exactly as the installed kit's (npx illustrations copy-typst)", () => {
+    it("carries lib/review.typ exactly as the installed kit's (npx --no-install illustrations copy-typst)", () => {
       expect(readFileSync(join(doc.dir, "lib", "review.typ"), "utf8")).toBe(readFileSync(REVIEW_TYP, "utf8"));
     });
 

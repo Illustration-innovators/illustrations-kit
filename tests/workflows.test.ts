@@ -151,6 +151,12 @@ describe("the workflow rules check", () => {
     expect(messages(workflow({ job: "      contents: read", steps: "      - run: npm ci" }))).toStrictEqual([]);
   });
 
+  it("refuses npx illustrations without --no-install on any job", () => {
+    const run = (line: string) => messages(workflow({ job: "      contents: read", steps: `      - run: ${line}` }));
+    for (const line of ["npx illustrations doctor", "npx --yes illustrations doctor"]) expect(run(line), line).toStrictEqual(["job publish could run another package called illustrations; use npx --no-install illustrations"]);
+    expect(run("npx --no-install illustrations doctor")).toStrictEqual([]);
+  });
+
   it("refuses secrets", () => {
     expect(messages(workflow({ steps: "      - run: echo hi\n        env:\n          TOKEN: ${{ secrets.TOKEN }}" }))[0]).toMatch(/reads a secret/);
     expect(messages(workflow({ steps: `      - uses: ${CHECKOUT}\n        secrets: inherit` }))[0]).toMatch(/passes secrets/);
@@ -470,7 +476,7 @@ jobs:
   });
 
   it.each([
-    ["another version", "@v1.2.3", "@v1.2.2", /^job release calls publish-release\.yml@v1\.2\.2, but the installed kit is v1\.2\.3; run npx illustrations sync$/],
+    ["another version", "@v1.2.3", "@v1.2.2", /^job release calls publish-release\.yml@v1\.2\.2, but the installed kit is v1\.2\.3; run npx --no-install illustrations sync$/],
     ["a branch", "@v1.2.3", "@main", /but the installed kit is v1\.2\.3/],
     ["more permissions", "      id-token: write\n", "      id-token: write\n      packages: write\n", /the job that calls publish-release\.yml must have permissions exactly \{"contents":"read","id-token":"write"\}$/],
     ["fewer permissions", "      id-token: write\n", "", /must have permissions exactly/],

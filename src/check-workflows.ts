@@ -12,6 +12,7 @@
    - id-token is never granted at workflow level, and write-all is never
      granted anywhere;
    - no secrets are read, passed or taken;
+   - the kit's command is run with npx --no-install;
    - no pull_request_target trigger;
    - no key appears twice in one mapping (GitHub rejects the file).
 
@@ -243,7 +244,7 @@ function callerProblems(doc: Document, root: YAMLMap, jobName: string, job: YAML
   const form = CALLERS.find((c) => target.startsWith(`${c.workflow}@`));
   if (!form) return [{ at: uses, message: `job ${jobName} calls ${target || "a reusable workflow"}; only the kit's client-ci.yml and publish-release.yml may be called, because this check cannot see what another one runs` }];
   const name = form.workflow.slice(form.workflow.lastIndexOf("/") + 1);
-  if (target !== `${form.workflow}@${ref}`) out.push({ at: uses, message: `job ${jobName} calls ${name}${target.slice(form.workflow.length)}, but the installed kit is ${ref}; run npx illustrations sync` });
+  if (target !== `${form.workflow}@${ref}`) out.push({ at: uses, message: `job ${jobName} calls ${name}${target.slice(form.workflow.length)}, but the installed kit is ${ref}; run npx --no-install illustrations sync` });
 
   /** A mapping's keys and values against the form's. `free` keys are
    *  checked elsewhere, or may be anything. */
@@ -450,7 +451,11 @@ export function checkWorkflow(file: string, source: string, rules: WorkflowRules
       if (run !== undefined) {
         const script = scalarText(run);
         if (script === null) add(run, "run must be text");
-        else runs.push({ node: run, script });
+        else {
+          runs.push({ node: run, script });
+          // Where the kit is not installed, npx would fetch another package of that name.
+          if (/\bnpx\s+(?!--no-install\s)(?:-\S+\s+)*illustrations\b/.test(script)) add(run, `job ${jobName} could run another package called illustrations; use npx --no-install illustrations`);
+        }
       }
     }
     if (!credentialed) continue;

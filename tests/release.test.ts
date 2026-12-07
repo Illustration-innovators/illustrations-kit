@@ -120,6 +120,8 @@ describe("Typst checks", () => {
   it("refuse package imports and today's date", () => {
     expect(scanTypst("main.typ", `#import "@preview/cetz:0.3.0": canvas`)).toStrictEqual(["main.typ:1: imports a package"]);
     expect(scanTypst("main.typ", `#let d = datetime.today()`)).toStrictEqual(["main.typ:1: uses datetime.today()"]);
+    // Comments are read too (docs/PAGES.md).
+    expect(scanTypst("main.typ", `// no datetime.today() here\n// nor #import "@preview/cetz:0.3.0"`)).toStrictEqual(["main.typ:1: uses datetime.today()", "main.typ:2: imports a package"]);
     expect(scanTypst("main.typ", `#import "lib/fmt.typ": money\n#let d = datetime(year: 2026, month: 11, day: 16)`)).toStrictEqual([]);
   });
 

@@ -1,7 +1,8 @@
 # Reusable workflow: publishes every product's release to the staging
 # definitions bucket. A client's illustrations repository calls it on every
 # push to main and on a manual run from main, at the tag of its installed
-# kit (npx illustrations check-workflows holds the caller to this form):
+# kit (npx --no-install illustrations check-workflows holds the caller to
+# this form):
 #
 #   jobs:
 #     release:

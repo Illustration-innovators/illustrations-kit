@@ -1,6 +1,6 @@
 /* Capturing saved cases from Coherent Spark.
 
-   `npx illustrations capture <productKey>` sends each saved case's request
+   `npx --no-install illustrations capture <productKey>` sends each saved case's request
    again and replaces its answer in fixtures/<case>.json; with
    `--new <folder>` it captures each <case>.request.json in that folder as a
    new saved case instead (it never replaces one that exists). Then it

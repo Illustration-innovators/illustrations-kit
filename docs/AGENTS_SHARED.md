@@ -1,9 +1,10 @@
 ## Illustrations rules (shared by every client's illustrations repository)
 
 This section is maintained in `@illustrata/illustrations-kit`
-(`docs/AGENTS_SHARED.md`) and copied here by `npx illustrations sync`. Do
-not edit it in this repository: CI fails when it is not the installed kit's.
-Keep facts about this client and its products outside it.
+(`docs/AGENTS_SHARED.md`) and copied here by
+`npx --no-install illustrations sync`. Do not edit it in this repository: CI
+fails when it is not the installed kit's. Keep facts about this client and
+its products outside it.
 
 ### What this repository is
 
@@ -20,6 +21,14 @@ registers a release in the portal and connects it to a product.
 A task that needs something from the other two columns is not done here.
 Never copy kit code into this repository, patch `node_modules`, or work
 round a check. Say what is needed in the pull request and stop there.
+
+### Running the kit
+
+Run `npm ci` first, and always write `npx --no-install illustrations ...`.
+Without `--no-install`, in a clone where the kit is not installed, npx
+downloads and runs whatever package is called `illustrations` on npm. That
+is not this kit and could be anyone's code, and without a terminal npx does
+not ask. If the command is refused, run `npm ci`; never drop the flag.
 
 ### Where things go
 
@@ -120,17 +129,18 @@ By default a JSON caller gets Coherent's response as sent plus a small
   names, or policy numbers. Use ordinary sample names, and never name a
   case, person or record after an AI or an assistant.
 - Saved cases are captured from Coherent's test environment and kept as
-  captured, every output included (`npx illustrations capture`). Never edit
-  or round a captured number.
-- Approve only after a deliberate change (`npx illustrations
-  approve-fixtures <product>`, `approve-pages <product>`), and read the
-  whole diff. A changed number in an approved model is a changed
+  captured, every output included
+  (`npx --no-install illustrations capture`). Never edit or round a captured
+  number.
+- Approve only after a deliberate change
+  (`npx --no-install illustrations approve-fixtures <product>`,
+  `approve-pages <product>`), and read the whole diff. A changed number in an approved model is a changed
   illustration. Never approve, or edit expected values, to make a test pass.
 
 ### Pages and design mode
 
 - Read the product's `docs/PAGES.md` before changing a template. No Typst
-  packages and no `datetime.today()`: the portal refuses both.
+  packages and no `datetime.today()`, not even in a comment.
 - Text from a request must not run out of its column or page; keep the
   layout tests that prove it.
 - Element labels (`review-el`, `review-area`) are always applied, change no
@@ -150,7 +160,7 @@ By default a JSON caller gets Coherent's response as sent plus a small
 
 - The two workflows are thin callers of the kit's, at the installed kit's
   tag. Do not add steps, permissions, secrets or inputs to them;
-  `npx illustrations check-workflows` refuses any change of form.
+  `npx --no-install illustrations check-workflows` refuses any change of form.
 - Publishing activates nothing. Nobody publishes from a laptop.
 - Text files are LF. The same commit must give the same release ID on every
   machine.
@@ -160,8 +170,8 @@ By default a JSON caller gets Coherent's response as sent plus a small
 ```bash
 npm test
 npm run typecheck
-npx illustrations doctor
-npx illustrations build-release
+npx --no-install illustrations doctor
+npx --no-install illustrations build-release
 ```
 
 - Say which products' release IDs change and why. A change meant to leave
@@ -180,7 +190,7 @@ ignores. The workflows use repository variables and no secrets.
 ### Updating the kit
 
 ```bash
-npx illustrations upgrade <version>
+npx --no-install illustrations upgrade <version>
 ```
 
 It installs exactly that version and updates the workflow tags and this

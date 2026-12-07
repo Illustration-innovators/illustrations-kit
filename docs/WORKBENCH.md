@@ -32,14 +32,15 @@ faithful, and a product usually needs both:
 1. **Rebuild in `shape`** what follows the request: in design mode only,
    from the request and `preparedOn`. For an annuity ledger (an Issue row,
    contract years, a Maturity row, with ages), `designLedgerRows` in
-   `@illustrata/illustrations-kit/design` gives the rows a real answer would have for the
-   request's issue age, from the base case's rows. The product supplies
-   the issue age rule (in `rules.ts`) and declares a derivation for it
-   (`designLedger`, say), whose source the rebuilt years and ages carry.
+   `@illustrata/illustrations-kit/design` gives the rows a real answer would
+   have for the request's issue age, from the base case's rows. The product
+   supplies the issue age rule (in `rules.ts`) and declares a derivation for
+   it (`designLedger`, say), whose source the rebuilt years and ages carry.
 2. **Choose bases** for what cannot be rebuilt: a chart with a point per
-   guarantee year needs a base that follows the guarantee period; a page
-   set that follows the product variant needs a base per variant. Each base should print every row a request
-   could need (the youngest age, every contract year).
+   guarantee year needs a base that follows the guarantee period; a page set
+   that follows the product variant needs a base per variant. Each base
+   should print every row a request could need (the youngest age, every
+   contract year).
 
 Never change what `shape` returns for a real answer to make design mode
 work: the approved models (`fixtures/<case>.model.json`) must not change.
@@ -50,12 +51,11 @@ work: the approved models (`fixtures/<case>.model.json`) must not change.
    product variant, an issue age old enough to drop ledger rows, joint
    owners and annuitants, an entity owner. The checks below prove design
    mode only for the saved requests.
-2. **Labels.** `npx illustrations copy-typst <key>` writes the kit's
-   `documents/<name>/lib/review.typ`. Label the elements
-   (`review-el`, `review-area`), print the design mark in the page shell
-   (`design-mark`), and list the IDs in the product's `docs/PAGES.md`
-   (`docs/PAGES.md`, "Adding or changing a label"). The page tests must
-   pass unchanged.
+2. **Labels.** `npx --no-install illustrations copy-typst <key>` writes the
+   kit's `documents/<name>/lib/review.typ`. Label the elements (`review-el`,
+   `review-area`), print the design mark in the page shell (`design-mark`),
+   and list the IDs in the product's `docs/PAGES.md` (`docs/PAGES.md`,
+   "Adding or changing a label"). The page tests must pass unchanged.
 3. **Fonts.** Every font of the document has the em dash (U+2014).
 4. **Design mode in `shape`.** `isDesignPreview` (from `.../design`); every
    number from the workbook through `blank`, chart ticks through
@@ -73,11 +73,11 @@ work: the approved models (`fixtures/<case>.model.json`) must not change.
    `await designCaseSuite(repoRoot, "<key>", { print: [...] })` (from
    `.../testing/design`; `repoRoot` is `findProjectRoot(import.meta.url)`
    from `.../testing`). `doctor`, and so CI, requires it for every product
-   with `review.ts`. Add a test that the product's own rebuild rule gives every saved case's own
-   rows.
-7. **Check.** `npm test`, `npx illustrations build-release` (prints every
-   design model), and look at a few:
-   `npx illustrations print <key> <case> --design --png /tmp/pages`.
+   with `review.ts`. Add a test that the product's own rebuild rule gives
+   every saved case's own rows.
+7. **Check.** `npm test`, `npx --no-install illustrations build-release`
+   (prints every design model), and look at a few:
+   `npx --no-install illustrations print <key> <case> --design --png /tmp/pages`.
 8. **Docs.** The product's `docs/MODEL.md` ("Design mode": what is blank,
    what is rebuilt and its derivation) and `docs/PAGES.md` ("Design mode"
    and "Element IDs").
@@ -99,9 +99,9 @@ render prints needs a new `reviewVersion` and a portal that reads it.
 | every review input's field is in every base case's request (`null` allowed), so the portal starts from the saved values | `baseFieldProblems` (`src/release.ts`), the build | no |
 | every revealed input has a sample `prepare` accepts | `revealProblems`, the build | no |
 | for every saved case, on its own and on its base case's answers: model checks, `designPreview`, workbook figures blank, nothing printed that follows a blanked value (the trace), the real answer's years and ages | `designModelsFor`, the build | no |
-| the same renders have the real render's element IDs, in order, each used once, and print with blanks and the mark on every page | `checkDesignPrints` (`src/design-check.ts`) in `npx illustrations build-release`; `designCaseSuite` in `npm test` | yes |
+| the same renders have the real render's element IDs, in order, each used once, and print with blanks and the mark on every page | `checkDesignPrints` (`src/design-check.ts`) in `npx --no-install illustrations build-release`; `designCaseSuite` in `npm test` | yes |
 | the kit's placeholder rules, conditions, base choice and sample fill match the portal's | the kit's own tests, on a vector file shared with the portal | no |
-| every product with `review.ts` runs the design suite, and its `lib/review.typ` is the kit's | `npx illustrations doctor` | no |
+| every product with `review.ts` runs the design suite, and its `lib/review.typ` is the kit's | `npx --no-install illustrations doctor` | no |
 
 The publish job has no Typst and builds with
 `--skip-design-print`; the test job before it has run the Typst checks.

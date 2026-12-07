@@ -946,7 +946,7 @@ export async function buildRelease(args: {
     const preparedOn = loadPreparedOn(productDir);
     const operation = fixtureOperation(product);
     for (const name of cases) {
-      if (!existsSync(goldenPath(productDir, name))) throw new Error(`fixtures/${name}.model.json is missing: run npx illustrations approve-fixtures`);
+      if (!existsSync(goldenPath(productDir, name))) throw new Error(`fixtures/${name}.model.json is missing: run npx --no-install illustrations approve-fixtures`);
       const model = runSavedCase(product, logic, operation, productDir, name, preparedOn);
       const problems = checkModel(product, operation, model);
       if (problems.length) throw new Error(`Case ${name}: ${problems.map((p) => `${p.path}: ${p.message}`).join("; ")}`);

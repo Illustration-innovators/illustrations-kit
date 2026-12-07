@@ -3,7 +3,7 @@
 Every change a client repository would notice needs a changeset:
 
 ```bash
-npx changeset
+npm run changeset
 ```
 
 Patch for fixes, minor for additions, major for anything that changes release

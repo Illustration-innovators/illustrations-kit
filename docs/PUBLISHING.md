@@ -18,10 +18,10 @@ nothing unless the repository variable `DEFINITION_PUBLISH_ENABLED` is
 
 1. **Test** (no AWS access). Installs the dependencies
    (`npm ci --ignore-scripts`) and Typst, then runs
-   `npx illustrations doctor` (the workflow rules among its checks),
-   `npm run typecheck`, `npm test` and a whole `build-release`, which prints
-   design mode. The test runner, Typst and the PDF reader run only here, and
-   this build is thrown away.
+   `npx --no-install illustrations doctor` (the workflow rules among its
+   checks), `npm run typecheck`, `npm test` and a whole `build-release`,
+   which prints design mode. The test runner, Typst and the PDF reader run
+   only here, and this build is thrown away.
 2. **Publish** (needs the test job; the `staging-candidates` environment;
    the only job with `id-token: write`). Nothing is passed to it from the
    test job: it builds its own release. In order, before the step that
@@ -46,7 +46,8 @@ nothing unless the repository variable `DEFINITION_PUBLISH_ENABLED` is
    6. checks that its inputs, the repository variables, are set.
 
    Only then does it assume the role in `DEFINITION_PUBLISH_ROLE_ARN` and
-   run `npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET"`,
+   run
+   `npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET"`,
    which runs the kit and the `aws` command, and no product code.
 
    A failed step stops the job, so the configure-aws-credentials step runs
@@ -81,26 +82,24 @@ then publishes them one at a time, by definition key. For each release:
 
 1. Re-reads the release folder before any request: `release.json` must be in
    canonical form (every key in the contract's order, two-space indent, a
-   trailing newline); every file's size, SHA-256 and content type must match;
-   no file may be missing or extra; the release ID must be the SHA-256 of the
-   file list; the folders must be named `<definitionKey>/<releaseId>`.
-   `release.json` may be schemaVersion 1 or 2 (`docs/FORMAT.md`), with
-   `runtime.contract` equal to it and, for 2, valid services and runs
-   and their order lists (`serviceOrder`, `runOrder`), and any
-   `outputNames` (the rename table from `response.ts`, `docs/FORMAT.md`,
-   "Renaming outputs"): only next to `workbook`, valid, keys sorted; and
-   any `responseData` (the model values the JSON answer returns,
-   `docs/FORMAT.md`, "Returning model values"): only on an operation,
-   last, valid, keys sorted.
-   It also checks that `contract.json` carries, and agrees with
-   `release.json` on, `schemaVersion`, `definitionKey`,
+   trailing newline); every file's size, SHA-256 and content type must
+   match; no file may be missing or extra; the release ID must be the
+   SHA-256 of the file list; the folders must be named
+   `<definitionKey>/<releaseId>`. `release.json` may be schemaVersion 1 or 2
+   (`docs/FORMAT.md`), with `runtime.contract` equal to it and, for 2, valid
+   services and runs and their order lists (`serviceOrder`, `runOrder`), and
+   any `outputNames` (the rename table from `response.ts`, `docs/FORMAT.md`,
+   "Renaming outputs"): only next to `workbook`, valid, keys sorted; and any
+   `responseData` (the model values the JSON answer returns,
+   `docs/FORMAT.md`, "Returning model values"): only on an operation, last,
+   valid, keys sorted. It also checks that `contract.json` carries, and
+   agrees with `release.json` on, `schemaVersion`, `definitionKey`,
    `contractVersion`, each operation's workbook inputs and outputs and
    `outputNames` (version 1) or runs and `runOrder` (version 2) and its
-   `responseData` (both), the
-   services, with their `outputNames`, and `serviceOrder` (version 2), `documents`, `constants` and
-   `derivations`, and that each operation has its `request` and `model`
-   (`contract.json` carries these so that they are part of the release
-   ID).
+   `responseData` (both), the services, with their `outputNames`, and
+   `serviceOrder` (version 2), `documents`, `constants` and `derivations`,
+   and that each operation has its `request` and `model` (`contract.json`
+   carries these so that they are part of the release ID).
 2. Refuses a release whose `sourceCommit` is `null` (built with changed or
    untracked files, from a HEAD that is not `GITHUB_SHA`, or with no
    commit). In GitHub Actions it also refuses a release whose
@@ -128,8 +127,8 @@ releases published completely, the one that did not finish and those not
 started. A re-run finishes them: what is already there is checked and
 counted as done.
 
-It reaches S3 through the `aws` command line. The bucket and the role set what is allowed, and the publisher works to
-it:
+It reaches S3 through the `aws` command line. The bucket and the role set
+what is allowed, and the publisher works to it:
 
 - Objects under `definitions/` cannot be overwritten or deleted, and writes
   without `If-None-Match: *` and multipart uploads are refused.
@@ -143,8 +142,8 @@ it:
 To check a release locally without uploading:
 
 ```bash
-npx illustrations build-release
-npx illustrations publish dist/releases/<definitionKey>/<releaseId> --check
+npx --no-install illustrations build-release
+npx --no-install illustrations publish dist/releases/<definitionKey>/<releaseId> --check
 ```
 
 (`dist/releases` keeps earlier builds, so check one release folder there,
@@ -233,11 +232,12 @@ The old releases stay in the bucket, unregistered.
 
 ## Checks on the workflows
 
-`npx illustrations check-workflows` (part of `doctor`, which CI and the
-release's test job run) reads `.github/workflows/` with a YAML parser. The
-repository's two callers must be exactly as `docs/CLIENT_REPO_SETUP.md`
-shows them. Only the workflow's `name`, comments, the order of keys and, in
-`ci.yml`, leaving out `concurrency` are free:
+`npx --no-install illustrations check-workflows` (part of `doctor`, which CI
+and the release's test job run) reads `.github/workflows/` with a YAML
+parser. The repository's two callers must be exactly as
+`docs/CLIENT_REPO_SETUP.md` shows them. Only the workflow's `name`,
+comments, the order of keys and, in `ci.yml`, leaving out `concurrency` are
+free:
 
 - `ci.yml` runs on every pull request and every push to `main`, with no
   `paths`, `branches` or `types` filter on pull requests, and its one job,
@@ -249,7 +249,7 @@ shows them. Only the workflow's `name`, comments, the order of keys and, in
   `id-token: write`, the `DEFINITION_PUBLISH_ENABLED` switch and the three
   `DEFINITION_*` variables as its inputs;
 - both at the tag of the installed kit, `v<version>`
-  (`npx illustrations sync` sets it).
+  (`npx --no-install illustrations sync` sets it).
 
 No other job may hold cloud credentials (`id-token: write`,
 configure-aws-credentials or a `role-to-assume`), and no other reusable
@@ -258,7 +258,8 @@ workflow may be called.
 A repository may have small workflows of its own. In every workflow the
 check refuses an action not pinned to a full commit SHA with a `# vX.Y.Z`
 comment, `id-token` at workflow level, `write-all`, a secret, a
-`pull_request_target` trigger and a key twice in one mapping.
+`pull_request_target` trigger, the kit's command run through npx without
+`--no-install`, and a key twice in one mapping.
 
 It fails closed: anything it does not understand fails too. That includes
 flow-style YAML (`- {uses: ...}`, `branches: [main]`; only an empty `{}` or

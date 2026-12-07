@@ -9,18 +9,18 @@ product's `docs/PAGES.md`" is `products/<key>/docs/PAGES.md`. `docs/...`
 alone is the kit's, this folder
 (`node_modules/@illustrata/illustrations-kit/docs/`).
 
-`npx illustrations` finds the repository from the folder you are in, or
-takes it with `--root <folder>`. Leave out the product key to act on every
-product (`print` only when there is one). `npx illustrations --help` lists
-every command.
+`npx --no-install illustrations` finds the repository from the folder you
+are in, or takes it with `--root <folder>`. Leave out the product key to act
+on every product (`print` only when there is one).
+`npx --no-install illustrations --help` lists every command.
 
 Every change ends the same way:
 
 ```bash
 npm test
 npm run typecheck
-npx illustrations doctor          # set-up, workflows, AGENTS.md
-npx illustrations build-release   # every product, to dist/releases/
+npx --no-install illustrations doctor          # set-up, workflows, AGENTS.md
+npx --no-install illustrations build-release   # every product, to dist/releases/
 ```
 
 All four must pass. Then commit, open a pull request, and merge to `main`
@@ -70,7 +70,8 @@ Files: `data.ts`, `product.ts`, the model's schema (`modelSchema()` in
    next two steps if the model already holds the value.
 2. Declare that derivation or constant in `product.ts`, with its reason.
 3. Add the field to the model's schema and to `docs/MODEL.md`, then
-   `npx illustrations approve-fixtures <product>` and read the diff.
+   `npx --no-install illustrations approve-fixtures <product>` and read the
+   diff.
 4. List it in `responseData` in the product's `response.ts`: a name, and
    the path to the value in the model. For example, once steps 1 to 3
    have added an `oldestOwnerAge` Num to the model's `summary`,
@@ -78,10 +79,10 @@ Files: `data.ts`, `product.ts`, the model's schema (`modelSchema()` in
    `.value` returns the plain number; without `.value` the whole
    `{ value, display, source }` object is returned. A path may not start
    at `document`.
-5. `npx illustrations build-release <product>`. The build walks every path in
-   the model of every saved case and stops when one does not resolve,
-   naming the entry, the path and the case: the portal would answer 500
-   (`response_data_missing`) for such a request. A value that is missing
+5. `npx --no-install illustrations build-release <product>`. The build walks
+   every path in the model of every saved case and stops when one does not
+   resolve, naming the entry, the path and the case: the portal would answer
+   500 (`response_data_missing`) for such a request. A value that is missing
    in some cases (a joint owner) needs a path that ends at something every
    model has, `null` included.
 
@@ -111,11 +112,11 @@ Files: `response.ts`, `version.ts`.
 1. Add entries to `outputNames` in the product's `response.ts`
    (`docs/FORMAT.md`, "Renaming outputs", has each key form). For a runtime
    contract 2 product the table is grouped by service.
-2. `npx illustrations build-release <product>`. The build refuses a key that is
-   not a declared output, a column no saved case has, a bad or repeated
-   new name, columns of one output that swap or chain names, or a new name
-   that is already an output (one the table does not rename) or a column,
-   and says which key and which rule.
+2. `npx --no-install illustrations build-release <product>`. The build
+   refuses a key that is not a declared output, a column no saved case has,
+   a bad or repeated new name, columns of one output that swap or chain
+   names, or a new name that is already an output (one the table does not
+   rename) or a column, and says which key and which rule.
 
    Those last checks look only at the saved cases. The portal returns
    every output Coherent sends and refuses a request whose answer already
@@ -132,8 +133,9 @@ nothing into the release.
 
 ## Change wording or layout on a page
 
-Files: `documents/illustration/main.typ` and `documents/illustration/lib/*.typ`.
-Read the product's `docs/PAGES.md` first.
+Files: `documents/illustration/main.typ` and
+`documents/illustration/lib/*.typ`. Read the product's `docs/PAGES.md`
+first.
 
 1. Edit the template. Fixed wording lives in the template; every number
    comes from the model, as a Num's `display`. Never type a number into a
@@ -141,7 +143,7 @@ Read the product's `docs/PAGES.md` first.
 2. Look at the result:
 
    ```bash
-   npx illustrations print fixed-annuity sample --png /tmp/pages
+   npx --no-install illustrations print fixed-annuity sample --png /tmp/pages
    ```
 
    This writes `dist/print/fixed-annuity/sample.illustration.pdf` and one PNG
@@ -154,7 +156,7 @@ Read the product's `docs/PAGES.md` first.
    should differ.
 
    ```bash
-   npx illustrations approve-pages fixed-annuity
+   npx --no-install illustrations approve-pages fixed-annuity
    ```
 
 The release ID changes, because the pages are in the release. The models do
@@ -186,20 +188,20 @@ format.
 3. Look at it:
 
    ```bash
-   npx illustrations print index-annuity glwb --design --png /tmp/pages
+   npx --no-install illustrations print index-annuity glwb --design --png /tmp/pages
    ```
 
 4. `npm test` (each product's `tests/design.test.ts` compares every saved
    case's design render with its real render, element by element) and
-   `npx illustrations build-release`. The release ID changes: `review.json` is in
-   the release.
+   `npx --no-install illustrations build-release`. The release ID changes:
+   `review.json` is in the release.
 
 A product new to the review follows the checklist in
 `docs/WORKBENCH.md`: design mode in `shape` (`isDesignPreview`, `blank`
 and `blankLabel` from the kit, `document.designPreview` in the model and
 its schema, and the rows and ages rebuilt from the request), the design
 mark in its page shell, the kit's `lib/review.typ`
-(`npx illustrations copy-typst <product>`), element labels, and a
+(`npx --no-install illustrations copy-typst <product>`), element labels, and a
 `tests/design.test.ts` that runs `designCaseSuite`.
 
 ## Label an element for the design review
@@ -224,16 +226,16 @@ Files: `fixtures/<case>.json`, `fixtures/context.json`, `cv-outputs.ts`
 `docs/MODEL.md`.
 
 1. Capture new saved cases from the new workbook version (below, "Add or
-   replace a saved case"): `npx illustrations capture <key>` sends every
-   saved case's request again. Keep the same requests, so the diff shows
-   only what the workbook changed. Set `fixtures/context.json` `preparedOn` to the
-   IssueDate the answers were calculated with.
+   replace a saved case"): `npx --no-install illustrations capture <key>`
+   sends every saved case's request again. Keep the same requests, so the
+   diff shows only what the workbook changed. Set `fixtures/context.json`
+   `preparedOn` to the IssueDate the answers were calculated with.
 2. `npm test` shows what no longer fits. `shape` refuses an answer whose
    structure it does not expect; change `cv-outputs.ts` to read the new
    structure. A new or removed output also changes the product's list of
-   output names and the declarations in `product.ts`. If the workbook now returns a value
-   the release used to supply, remove its constant or derivation from
-   `product.ts` and read the output instead.
+   output names and the declarations in `product.ts`. If the workbook now
+   returns a value the release used to supply, remove its constant or
+   derivation from `product.ts` and read the output instead.
 3. If the model's fields change, update the model's schema (`modelSchema()`
    in `model.ts`) and `data.ts`, the product's `docs/MODEL.md`, the
    templates that print them, and raise the contract version in
@@ -242,8 +244,8 @@ Files: `fixtures/<case>.json`, `fixtures/context.json`, `cv-outputs.ts`
 4. Approve the models, then the pages:
 
    ```bash
-   npx illustrations approve-fixtures fixed-annuity
-   npx illustrations approve-pages fixed-annuity
+   npx --no-install illustrations approve-fixtures fixed-annuity
+   npx --no-install illustrations approve-pages fixed-annuity
    ```
 
 5. Read the diff of every `fixtures/*.model.json`. Check that each changed
@@ -266,11 +268,12 @@ the rule makes the release refuse something it used to accept.
    one it refuses. Run them on their own while you work:
 
    ```bash
-   npx vitest run products/fixed-annuity/tests/request.test.ts
+   npx --no-install vitest run products/fixed-annuity/tests/request.test.ts
    ```
 
 4. If any saved case's model changes, `npm test` says so. Approve with
-   `npx illustrations approve-fixtures fixed-annuity` and read the diff.
+   `npx --no-install illustrations approve-fixtures fixed-annuity` and read
+   the diff.
 5. A change callers see raises the contract version in `version.ts`.
 
 ## Add or replace a saved case
@@ -279,10 +282,10 @@ Files: `fixtures/<case>.json`, then the approved files the commands write.
 
 ### With the capture command
 
-`npx illustrations capture` calls the product's Spark service itself
-(`src/capture.ts`). It needs, once, some local settings, never committed:
-put them in a `.env` file at the repository root, which git ignores (or set
-them in the terminal, which wins over `.env`):
+`npx --no-install illustrations capture` calls the product's Spark service
+itself (`src/capture.ts`). It needs, once, some local settings, never
+committed: put them in a `.env` file at the repository root, which git
+ignores (or set them in the terminal, which wins over `.env`):
 
 ```
 SPARK_API_KEY=<the key>
@@ -301,9 +304,9 @@ a key or put these in a tracked file.
 Then:
 
 ```bash
-npx illustrations capture fixed-annuity                    # every saved case again
-npx illustrations capture fixed-annuity --case trust,5yr   # some of them
-npx illustrations capture index-annuity --new <folder>     # each <case>.request.json there, as a new case
+npx --no-install illustrations capture fixed-annuity                    # every saved case again
+npx --no-install illustrations capture fixed-annuity --case trust,5yr   # some of them
+npx --no-install illustrations capture index-annuity --new <folder>     # each <case>.request.json there, as a new case
 ```
 
 For each case it runs the product's own `prepare` (with
@@ -351,8 +354,8 @@ Cases can also be captured by hand:
 4. Write its approved model and page text, and read both:
 
    ```bash
-   npx illustrations approve-fixtures fixed-annuity
-   npx illustrations approve-pages fixed-annuity
+   npx --no-install illustrations approve-fixtures fixed-annuity
+   npx --no-install illustrations approve-pages fixed-annuity
    ```
 
 5. Add the case to the table in `fixtures/README.md`.
@@ -365,10 +368,10 @@ Typst 0.15.1 must be on `PATH` as `typst`, or named by the `TYPST`
 environment variable.
 
 ```bash
-npx illustrations print fixed-annuity sample                        # dist/print/fixed-annuity/sample.illustration.pdf
-npx illustrations print fixed-annuity sample --out /tmp/sample.pdf  # another file
-npx illustrations print fixed-annuity sample --png /tmp/pages       # plus one PNG per page
-npx illustrations print fixed-annuity sample --design               # the case in design mode
+npx --no-install illustrations print fixed-annuity sample                        # dist/print/fixed-annuity/sample.illustration.pdf
+npx --no-install illustrations print fixed-annuity sample --out /tmp/sample.pdf  # another file
+npx --no-install illustrations print fixed-annuity sample --png /tmp/pages       # plus one PNG per page
+npx --no-install illustrations print fixed-annuity sample --design               # the case in design mode
 ```
 
 The kit passes the model to Typst as the input `data`, one command-line
@@ -403,12 +406,13 @@ approve a changed model before printing it. With more than one product,
   problem to fix.
 - **`npm run typecheck`.** A TypeScript type error; the message names the
   file and line.
-- **`npx illustrations doctor`.** Each line under "Missing" says what to
-  fix. Workflow rules are in `docs/PUBLISHING.md` ("Checks on the
-  workflows"; `npx illustrations check-workflows` runs them alone). "Not the
-  one of kit ..." or another tag: `npx illustrations sync`.
-- **`npx illustrations build-release`.** The build refuses a release that breaks the
-  rules in `docs/FORMAT.md`. The usual messages:
+- **`npx --no-install illustrations doctor`.** Each line under "Missing"
+  says what to fix. Workflow rules are in `docs/PUBLISHING.md` ("Checks on
+  the workflows"; `npx --no-install illustrations check-workflows` runs them
+  alone). "Not the one of kit ..." or another tag:
+  `npx --no-install illustrations sync`.
+- **`npx --no-install illustrations build-release`.** The build refuses a
+  release that breaks the rules in `docs/FORMAT.md`. The usual messages:
   - "the bundled logic's model differs from fixtures/<case>.model.json":
     the code changed a model; run `npm test` and approve if you meant it;
   - "fixtures/<case>.model.json is missing": approve the new case;
@@ -450,7 +454,7 @@ approve a changed model before printing it. With more than one product,
 To check a built release folder again later:
 
 ```bash
-npx illustrations verify-release dist/releases/<definitionKey>/<releaseId>
+npx --no-install illustrations verify-release dist/releases/<definitionKey>/<releaseId>
 ```
 
 ## Add a product
@@ -482,8 +486,9 @@ npx illustrations verify-release dist/releases/<definitionKey>/<releaseId>
 4. Write tests under `products/<productKey>/tests/` that run every case and
    check its model (`loadCase` and `runCase`, or for contract 2 `loadCase2`
    and `runCase2`, from `@illustrata/illustrations-kit/testing`).
-5. `npx illustrations approve-fixtures <productKey>`, and review the models.
-6. `npx illustrations build-release <productKey>`.
+5. `npx --no-install illustrations approve-fixtures <productKey>`, and
+   review the models.
+6. `npx --no-install illustrations build-release <productKey>`.
 7. Describe the model in `products/<productKey>/docs/` before anyone writes
    its pages, and give the product a `README.md`.
 
@@ -541,9 +546,9 @@ expect them.
 ## Upgrade the kit
 
 ```bash
-npx illustrations build-release --skip-design-print   # note the release IDs
-npx illustrations upgrade <version>
-npm test && npm run typecheck && npx illustrations doctor && npx illustrations build-release
+npx --no-install illustrations build-release --skip-design-print   # note the release IDs
+npx --no-install illustrations upgrade <version>
+npm test && npm run typecheck && npx --no-install illustrations doctor && npx --no-install illustrations build-release
 ```
 
 `upgrade` installs exactly that version and updates the two workflow tags
@@ -551,5 +556,5 @@ and the shared section of `AGENTS.md` with it; commit them together with
 `package-lock.json`. Read the kit's `CHANGELOG.md` for every version you
 pass. Release IDs stay the same unless it says otherwise: a changed ID that
 the changelog does not explain is a problem to report, not to publish. If
-`lib/review.typ` changed, `npx illustrations copy-typst` updates each
-product's copy (and its release ID).
+`lib/review.typ` changed, `npx --no-install illustrations copy-typst`
+updates each product's copy (and its release ID).

@@ -10,13 +10,22 @@ commented on by box or text selection.
 Each product lists its own IDs in `products/<key>/docs/PAGES.md`, "Element
 IDs". `docs/...` below is the kit's, this folder.
 
+## What a template may not contain
+
+The build reads every `.typ` file of a document line by line and refuses a
+package import (`#import "@preview/..."`, or `include`) and
+`datetime.today()`, because the portal's renderer refuses both. It reads
+comments too: `// datetime.today() is not allowed here` is refused. Word a
+comment another way ("today's date").
+
 ## The helper
 
 `typst/review.typ` is the kit's; each reviewed document carries an exact
 copy as `documents/<name>/lib/review.typ` (a release is self-contained).
-`npx illustrations copy-typst <product>` writes it. Never edit the copy:
-the product's `tests/design.test.ts` and `npx illustrations doctor` fail
-when it is not the installed kit's.
+`npx --no-install illustrations copy-typst <product>` writes it. Never edit
+the copy: the product's `tests/design.test.ts` and
+`npx --no-install illustrations doctor` fail when it is not the installed
+kit's.
 
 - `review-el(id, body, inline: false, breakable: true)`: `body` in a block
   (with `inline: true` a box) labelled `rv:<id>`. The block has no
@@ -64,9 +73,9 @@ the kit can list the IDs of a render without knowing them
 ## How they are checked
 
 - `review.typ` asserts every ID's pattern when it prints.
-- `npx illustrations build-release` prints every saved case in design mode and
-  fails on an ID used twice in one render, or on IDs that differ from the
-  real render's.
+- `npx --no-install illustrations build-release` prints every saved case in
+  design mode and fails on an ID used twice in one render, or on IDs that
+  differ from the real render's.
 - Each product's `tests/design.test.ts`, for every saved case, does the
   same: the IDs of the real render and of the design render are unique
   and identical, in the same order.

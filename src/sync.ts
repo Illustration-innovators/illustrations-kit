@@ -17,7 +17,7 @@ const WORKFLOW_REF = new RegExp(`(${KIT_WORKFLOW_PREFIX.replace(/[.*+?^${}()|[\]
 /** The generated section, markers included. */
 export function sharedSection(): string {
   const body = readFileSync(join(KIT_ROOT, "docs", "AGENTS_SHARED.md"), "utf8").trim();
-  return `${SHARED_START}\n<!-- Generated from ${KIT_NAME} ${KIT_VERSION}. Do not edit it here: npx illustrations sync rewrites it. -->\n\n${body}\n\n${SHARED_END}`;
+  return `${SHARED_START}\n<!-- Generated from ${KIT_NAME} ${KIT_VERSION}. Do not edit it here: npx --no-install illustrations sync rewrites it. -->\n\n${body}\n\n${SHARED_END}`;
 }
 
 export interface SyncResult {
@@ -50,7 +50,7 @@ export function syncRepository(repoRoot: string, write: boolean): SyncResult {
 
   const agents = join(repoRoot, "AGENTS.md");
   if (!existsSync(agents)) {
-    problems.push("AGENTS.md does not exist; write one for this repository, then run npx illustrations sync to add the kit's shared section");
+    problems.push("AGENTS.md does not exist; write one for this repository, then run npx --no-install illustrations sync to add the kit's shared section");
     return { problems, changes };
   }
   const text = readFileSync(agents, "utf8");

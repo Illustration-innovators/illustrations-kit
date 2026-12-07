@@ -28,7 +28,7 @@ export function projectCopy(sampleRoot: string): string {
 /** Not GitHub Actions, whatever the tests themselves run in. */
 export const LOCAL_ENV = { GITHUB_ACTIONS: "", GITHUB_SHA: "", GITHUB_REPOSITORY: "" };
 
-/** Runs the built command line, as `npx illustrations` would. */
+/** Runs the built command line, as `npx --no-install illustrations` would. */
 export function illustrations(cwd: string, args: string[], env: Record<string, string> = LOCAL_ENV): { status: number | null; stdout: string; stderr: string } {
   const { status, stdout, stderr } = spawnSync(process.execPath, [join(kitRoot, "bin", "illustrations.mjs"), ...args], { cwd, encoding: "utf8", env: { ...process.env, ...env } });
   return { status, stdout, stderr };

@@ -139,7 +139,8 @@ contract values service and one of a separate rates service.
 With `responseData` listing values (below, "Returning model values"), the
 `illustrata` section also has `data`, for example
 `"data": { "issueAge": 60, "guaranteedRate": { "value": 0.052, "display": "5.20%", "source": { "kind": "output", "ref": "GuaranteedRate" } } }`
-for `{ issueAge: "summary.issueAge.value", guaranteedRate: "summary.guaranteedRate" }`.
+for
+`{ issueAge: "summary.issueAge.value", guaranteedRate: "summary.guaranteedRate" }`.
 
 `response_data.warnings`, `response_data.errors` and `error` (top level for
 contract 1, in each run for contract 2) are there only when Coherent sent
@@ -398,7 +399,7 @@ The kit's own tests carry a small made-up contract 2 product
 
 ## The folder
 
-`npx illustrations build-release` writes
+`npx --no-install illustrations build-release` writes
 `dist/releases/<definitionKey>/<releaseId>/` for each product:
 
 | Path | What it is |
@@ -513,9 +514,9 @@ export default {
 
 - `context` is `{ "preparedOn": "yyyy-mm-dd" }` only, for both steps.
 - `prepare` returns the inputs of every declared run, and nothing else.
-- `answers` holds every run's answer, in declared order (`runOrder`): `outputs` is that
-  call's `response_data.outputs`, `workbookVersion` its version label or
-  `null`.
+- `answers` holds every run's answer, in declared order (`runOrder`):
+  `outputs` is that call's `response_data.outputs`, `workbookVersion` its
+  version label or `null`.
 
 A sketch, for the scenario-plus-rates example:
 
@@ -586,17 +587,17 @@ Every number is a `Num`:
 - A `Num` has exactly the keys `value` (a finite number), `display` (the text
   to print, rounded once, in the output mapping) and `source`.
 - `source` has exactly `kind` and `ref`. `kind` is one of:
-  - `output`: for runtime contract 1, `ref` starts with a declared
-    workbook output name, optionally followed by `[index]` and `.column`
-    parts (`Ledger[3].Cash Surrender Value`). For runtime contract 2,
-    `ref` names the run first: `<run>:<Output><path>`
-    (`current:Ledger[7].Cash Value`), where the run is declared and the
-    output is declared for that run's service. The path after
-    `<run>:<Output>` must match `/^(?:\[[0-9]+\]|\.[^[\]:\p{Cc}]+)*$/u`
-    (the portal's rule): `[index]` parts and `.column` parts, a column
-    name holding no `[`, `]`, `:` or control character. A contract 2 ref without
-    `<run>:` is refused. The product's `numBuilders` can be typed with the
-    run-qualified names (`numBuilders<"current:Ledger" | "rates:Rates", ...>()`);
+  - `output`: for runtime contract 1, `ref` starts with a declared workbook
+    output name, optionally followed by `[index]` and `.column` parts
+    (`Ledger[3].Cash Surrender Value`). For runtime contract 2, `ref` names
+    the run first: `<run>:<Output><path>` (`current:Ledger[7].Cash Value`),
+    where the run is declared and the output is declared for that run's
+    service. The path after `<run>:<Output>` must match
+    `/^(?:\[[0-9]+\]|\.[^[\]:\p{Cc}]+)*$/u` (the portal's rule): `[index]`
+    parts and `.column` parts, a column name holding no `[`, `]`, `:` or
+    control character. A contract 2 ref without `<run>:` is refused. The
+    product's `numBuilders` can be typed with the run-qualified names
+    (`numBuilders<"current:Ledger" | "rates:Rates", ...>()`);
   - `request`: `ref` is a request field name;
   - `constant`: `ref` is a name in `release.json` `constants`;
   - `derivation`: `ref` is a name in `release.json` `derivations`.
@@ -625,7 +626,7 @@ saved case at build time (`src/checks.ts`), and walks every
 |---|---|
 | `<case>.json` | Contract 1: `{ request, outputs, responseMeta }`, captured from a real call. Contract 2: exactly `{ request, answers: { <run>: { inputs, outputs, responseMeta } } }`, one answer for every declared run and no other; `inputs` is what was sent to Coherent for that answer. `outputs` are every output Coherent sent, untrimmed (the rename checks rely on them). The models of these cases are what every `responseData` path is checked against, so they should include the cases a path could fail on (no joint owner, no rider) |
 | `context.json` | `{ "preparedOn": "yyyy-mm-dd" }`: the date the cases were captured |
-| `<case>.model.json` | The approved model, written only by `npx illustrations approve-fixtures` |
+| `<case>.model.json` | The approved model, written only by `npx --no-install illustrations approve-fixtures` |
 | `<case>.expected.json` | Optional, product-specific expected values a product's own tests compare with. Not part of the release |
 
 For a contract 1 case, `prepare` gets `{ preparedOn, workbookVersion: null }`
@@ -662,11 +663,11 @@ in the document's root (`docs/WORKING.md`, "Print locally"). The input
 
 ## `review.json`
 
-A product may have `products/<key>/review.ts`, exporting one value,
-`review` (`Review` in `@illustrata/illustrations-kit/review`). The build writes it into the
-release as `review.json`, a file in `files` like `contract.json` (so it is
-part of the release ID), not a key of `release.json`. The portal's PDF
-design review reads it: the admin builds its input form from it, the
+A product may have `products/<key>/review.ts`, exporting one value, `review`
+(`Review` in `@illustrata/illustrations-kit/review`). The build writes it
+into the release as `review.json`, a file in `files` like `contract.json`
+(so it is part of the release ID), not a key of `release.json`. The portal's
+PDF design review reads it: the admin builds its input form from it, the
 backend its design renders. A release without it cannot be opened in the
 review tool.
 
@@ -796,11 +797,11 @@ contract 1, in each run's answer for runtime contract 2
 (`isDesignPreview` in `@illustrata/illustrations-kit/design`). It then:
 
 - prints every number derived from Coherent's outputs as a blank with
-  `blank` (`@illustrata/illustrations-kit/num`): the value 0, the display an em dash (U+2014),
-  the source kept, and every text built from such a number with it.
-  Numbers from the request, the release's constants and the kept columns
-  stay real. A chart's axis ticks use `blankLabel`: the value kept, the
-  label blank;
+  `blank` (`@illustrata/illustrations-kit/num`): the value 0, the display an
+  em dash (U+2014), the source kept, and every text built from such a number
+  with it. Numbers from the request, the release's constants and the kept
+  columns stay real. A chart's axis ticks use `blankLabel`: the value kept,
+  the label blank;
 - sets `document.designPreview` to `true`. It is absent otherwise, so the
   approved models do not change. The model schema allows it. The
   templates print a light "Design preview: values are not calculated"
@@ -824,13 +825,13 @@ must pass every model check, the model schema and
   (`designStructureProblems`, against `fixtures/<case>.model.json`).
 
 It checks every font file of the reviewed document has U+2014.
-`npx illustrations build-release` then prints each design model with Typst
-(`src/design-check.ts`): it must print without error, with blanks, the
-mark on every page, element IDs used once each (`docs/PAGES.md`), and
-the real answer's element IDs in the same order (the same pages, ledger
-rows, banners and info rows). The publish job, which has no Typst, builds
-with `--skip-design-print`; the test job before it has printed the same
-models. A product whose design mode fails cannot be built.
+`npx --no-install illustrations build-release` then prints each design model
+with Typst (`src/design-check.ts`): it must print without error, with
+blanks, the mark on every page, element IDs used once each
+(`docs/PAGES.md`), and the real answer's element IDs in the same order (the
+same pages, ledger rows, banners and info rows). The publish job, which has
+no Typst, builds with `--skip-design-print`; the test job before it has
+printed the same models. A product whose design mode fails cannot be built.
 
 To look at a case in design mode:
-`npx illustrations print <product> <case> --design --png /tmp/pages`.
+`npx --no-install illustrations print <product> <case> --design --png /tmp/pages`.

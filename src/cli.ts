@@ -48,7 +48,7 @@ import { registerTypeScript, runTypeScript } from "./typescript.ts";
 
 export const USAGE = `${KIT_NAME} ${KIT_VERSION}
 
-Usage: illustrations <command> [--root <repository folder>]
+Usage: npx --no-install illustrations <command> [--root <repository folder>]
 
 Products
   build-release [productKey] [--out <dir>] [--skip-design-print]
@@ -289,7 +289,7 @@ export async function main(argv: string[]): Promise<void> {
       none(positionals);
       const { problems, changes } = syncRepository(repoRoot, !has("--strict"));
       for (const change of changes) console.log(change);
-      list(problems.map((p) => (has("--strict") ? `${p}; run npx illustrations sync` : p)));
+      list(problems.map((p) => (has("--strict") ? `${p}; run npx --no-install illustrations sync` : p)));
       console.log(`In step with ${KIT_NAME} ${KIT_VERSION}.`);
       return;
     }
@@ -312,7 +312,7 @@ export async function main(argv: string[]): Promise<void> {
       runProgram(repoRoot, "npm", ["install", "--save-dev", "--save-exact", `${KIT_NAME}@${version}`]);
       // The version just installed writes its own tags and shared section.
       runProgram(repoRoot, "npx", ["--no-install", "illustrations", "sync"]);
-      console.log("Now run the checks and compare the release IDs (npx illustrations build-release) with the ones before the upgrade; the kit's CHANGELOG.md says when they should change.");
+      console.log("Now run the checks and compare the release IDs (npx --no-install illustrations build-release) with the ones before the upgrade; the kit's CHANGELOG.md says when they should change.");
       return;
     }
     default:

@@ -36,8 +36,8 @@ Pin an exact version: the workflows are called at the same version's tag.
 
 ## Commands
 
-`npx illustrations <command>`, anywhere inside the repository (or with
-`--root <folder>`). Leave out `[product]` to act on every product.
+`npx --no-install illustrations <command>`, anywhere inside the repository
+(or with `--root <folder>`). Leave out `[product]` to act on every product.
 
 | Command | What it does |
 |---|---|
@@ -97,7 +97,7 @@ contracts 1 and 2) and `review.json` `reviewVersion` 1.
 ### Releasing a version
 
 1. Every pull request with a user-visible change carries a changeset
-   (`npx changeset`).
+   (`npm run changeset`).
 2. On a branch from `main`: `npm run version-packages`, then
    `npm install --package-lock-only`. Update the version in the examples of
    `docs/CLIENT_REPO_SETUP.md`. Review `CHANGELOG.md` and merge.
@@ -105,7 +105,8 @@ contracts 1 and 2) and `review.json` `reviewVersion` 1.
    `npm-publish.yml` checks that the commit is on `main` and that the tag is
    the package's version, runs every test and publishes through npm trusted
    publishing; no token is stored. A version already on npm is skipped.
-4. Client repositories move with `npx illustrations upgrade <version>`.
+4. Client repositories move with
+   `npx --no-install illustrations upgrade <version>`.
 
 Never move or delete a version's tag, and never reuse a version.
 
