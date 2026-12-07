@@ -135,8 +135,11 @@ In this order, before any tag is pushed:
    `main` that will be tagged, `npm ci --ignore-scripts`, `npm run ci`,
    `npm publish --access public`.
 5. **Trusted publisher** on npmjs.com, in the package's settings: this
-   repository, workflow `npm-publish.yml`, environment `npm`. Then disallow
-   publishing with tokens there.
+   repository, workflow `npm-publish.yml`, environment `npm`, with
+   `npm publish` allowed (the workflow publishes directly). Then disallow
+   publishing with tokens there. npm keeps a new trusted publisher pending
+   until it has published once, with a deadline two days later: release the
+   next version from GitHub before then.
 6. **Push the tag `v0.1.0`** at that same commit. The workflow finds the
    version on npm and publishes nothing; client repositories can now call
    the workflows at it.

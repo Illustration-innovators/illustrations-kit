@@ -1,6 +1,6 @@
 {
   "name": "@illustrata/illustrations-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Build, check, print and publish illustration releases for the Illustrata portal.",
   "license": "UNLICENSED",
   "type": "module",
