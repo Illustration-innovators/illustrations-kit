@@ -20,4 +20,4 @@ export async function clientKeys(repoRoot: string): Promise<{ productKey: string
 
 /** A problem for each product that still has the template's client key. */
 export const templateGuardProblems = (keys: readonly { productKey: string; clientKey: string }[]) =>
-  keys.filter((k) => k.clientKey === TEMPLATE_CLIENT_KEY).map((k) => `products/${k.productKey} still has the template's client key "${TEMPLATE_CLIENT_KEY}": run the template's set-up (npm run init), or set the client's own key`);
+  keys.filter((k) => k.clientKey === TEMPLATE_CLIENT_KEY).map((k) => `products/${k.productKey} still has the template's client key "${TEMPLATE_CLIENT_KEY}": run the template's set-up (npm run init)`);

@@ -69,9 +69,11 @@ Files: `data.ts`, `product.ts`, the model's schema (`modelSchema()` in
    a `Num` with a `derivation` (or `constant`) source. Skip this and the
    next two steps if the model already holds the value.
 2. Declare that derivation or constant in `product.ts`, with its reason.
-3. Add the field to the model's schema and to `docs/MODEL.md`, then
+3. Add the field to the model's schema and to `docs/MODEL.md`, raise
+   `modelVersion`, then
    `npx --no-install illustrations approve-fixtures <product>` and read the
-   diff.
+   diff. To print the value as well, add it to the document's template, then
+   follow "Change wording or layout on a page" below for its label and the approved page text.
 4. List it in `responseData` in the product's `response.ts`: a name, and
    the path to the value in the model. For example, once steps 1 to 3
    have added an `oldestOwnerAge` Num to the model's `summary`,
@@ -98,7 +100,8 @@ Files: `data.ts`, `product.ts`, the model's schema (`modelSchema()` in
    value that depends on it.
 6. The release ID changes (`contract.json` carries the table). Raise the
    contract version in `version.ts` (minor: callers can ignore an added
-   value; major when you remove or change one).
+   value; major when you remove or change one). Before the product's first
+   published release there are no callers, so the version can stay as it is.
 
 A release with `responseData` needs a portal that knows that key; an
 older portal refuses the release. To stop returning a value, take it out
