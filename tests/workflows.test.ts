@@ -1,0 +1,529 @@
+/* The workflow rules check (src/check-workflows.ts): the rules every
+   workflow keeps, the allowlists this repository's own credentialed jobs are
+   held to, and a client repository's callers. */
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { checkClientWorkflows, checkCredentialedCommand, checkCredentialedScript, checkWorkflow, clientRules, normalizeRun, type WorkflowRules } from "../src/check-workflows.ts";
+import { KIT_VERSION } from "../src/package.ts";
+import { kitRoot } from "./helpers.ts";
+
+/** The only run scripts the publish job of publish-release.yml may have,
+ *  exactly (each line's trailing spaces and the script's last line break
+ *  aside). The job can ask for AWS credentials from its first step, so
+ *  change this list only together with the job, and read the change. */
+const PUBLISH_RUNS: readonly string[] = [
+  [
+    'head="$(git rev-parse --verify refs/remotes/origin/main)"',
+    'if [ "$head" != "$GITHUB_SHA" ]; then',
+    '  echo "This run is for $GITHUB_SHA, but main is now at $head. Not publishing; the run for main\'s head publishes." >&2',
+    "  exit 1",
+    "fi",
+  ].join("\n"),
+  "npm ci --ignore-scripts",
+  'npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print',
+  'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check',
+  [
+    'missing=""',
+    '[ -n "$ROLE_ARN" ] || missing="$missing DEFINITION_PUBLISH_ROLE_ARN"',
+    '[ -n "$AWS_REGION_NAME" ] || missing="$missing DEFINITION_AWS_REGION"',
+    '[ -n "$BUCKET" ] || missing="$missing DEFINITION_BUCKET"',
+    'if [ -n "$missing" ]; then',
+    '  echo "Repository variables not set:$missing" >&2',
+    "  exit 1",
+    "fi",
+  ].join("\n"),
+  'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET"',
+];
+
+/** The only environment variables that job may set, on a step. None at job
+ *  or workflow level. */
+const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+
+/** The same for the job that publishes the kit to npm. */
+const NPM_RUNS: readonly string[] = [
+  "npm install --global --ignore-scripts npm@11.6.2",
+  [
+    `VERSION="$(node -p "require('./package.json').version")"`,
+    'if npm view "@illustrata/illustrations-kit@$VERSION" version >/dev/null 2>&1; then',
+    '  echo "@illustrata/illustrations-kit@$VERSION is already on npm; nothing to publish."',
+    '  echo "published=true" >> "$GITHUB_OUTPUT"',
+    "else",
+    '  echo "published=false" >> "$GITHUB_OUTPUT"',
+    "fi",
+  ].join("\n"),
+  "npm ci --ignore-scripts",
+  "npm run build",
+  "npm publish --access public --ignore-scripts",
+];
+
+const rules: WorkflowRules = { credentialed: { runs: PUBLISH_RUNS, env: PUBLISH_ENV }, callsAt: null, reusable: false };
+
+/** This repository's workflows and the rules each keeps. */
+const OWN: Record<string, WorkflowRules> = {
+  "ci.yml": { credentialed: null, callsAt: null, reusable: false },
+  "client-ci.yml": { credentialed: null, callsAt: null, reusable: true },
+  "npm-publish.yml": { credentialed: { runs: NPM_RUNS, env: [] }, callsAt: null, reusable: false },
+  "publish-release.yml": { ...rules, reusable: true },
+};
+const workflows = join(kitRoot, ".github", "workflows");
+const readWorkflow = (name: string) => readFileSync(join(workflows, name), "utf8");
+
+const CHECKOUT = "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2";
+const AWS = "aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1";
+
+const workflow = (opts: { top?: string; job?: string; steps?: string; on?: string }) =>
+  [
+    "name: Test",
+    "on:",
+    opts.on ?? "  push:",
+    "permissions:",
+    opts.top ?? "  contents: read",
+    "jobs:",
+    "  publish:",
+    "    runs-on: ubuntu-latest",
+    "    permissions:",
+    opts.job ?? "      contents: read\n      id-token: write",
+    "    steps:",
+    `      - uses: ${CHECKOUT}`,
+    "        with:",
+    "          persist-credentials: false",
+    opts.steps ?? "      - run: npm ci --ignore-scripts",
+    "",
+  ].join("\n");
+
+const messages = (source: string) => checkWorkflow("test.yml", source, rules).map((p) => p.message);
+
+describe("the workflow rules check", () => {
+  it("passes this repository's workflows, each with its own allowlist", () => {
+    expect(readdirSync(workflows).sort()).toStrictEqual(Object.keys(OWN));
+    for (const [name, own] of Object.entries(OWN)) expect(checkWorkflow(name, readWorkflow(name), own), name).toStrictEqual([]);
+  });
+
+  it("passes a workflow that follows the rules", () => {
+    expect(messages(workflow({}))).toStrictEqual([]);
+  });
+
+  it("refuses an action pinned to a tag or branch", () => {
+    expect(messages(workflow({ steps: "      - uses: actions/setup-node@v4" }))).toStrictEqual(["actions/setup-node@v4 is not pinned to a full commit SHA"]);
+    expect(messages(workflow({ steps: "      - uses: actions/setup-node@main # v4.4.0" }))).toHaveLength(1);
+  });
+
+  it("refuses a pinned action without its version comment", () => {
+    expect(messages(workflow({ steps: "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020" }))[0]).toMatch(/needs a "# vX.Y.Z" comment/);
+  });
+
+  it("refuses local actions, Docker actions and an unpinned remote reference", () => {
+    const steps = "      - uses: ./.github/actions/local\n      - uses: docker://alpine:3\n      - uses: some-org/repo/.github/workflows/x.yml@v1";
+    expect(messages(workflow({ steps }))).toStrictEqual([
+      "./.github/actions/local: local actions are not allowed; this check cannot see what they run",
+      "docker://alpine:3: Docker actions are not allowed",
+      "some-org/repo/.github/workflows/x.yml@v1 is not pinned to a full commit SHA",
+    ]);
+  });
+
+  it("refuses id-token at workflow level", () => {
+    expect(messages(workflow({ top: "  contents: read\n  id-token: write" }))[0]).toMatch(/id-token is granted at workflow level/);
+  });
+
+  it("refuses write-all", () => {
+    const source = workflow({}).replace("permissions:\n  contents: read", "permissions: write-all");
+    expect(messages(source)[0]).toMatch(/write-all/);
+  });
+
+  it("refuses an install that runs scripts on a job with id-token: write", () => {
+    expect(messages(workflow({ steps: "      - run: npm ci" }))[0]).toMatch(/job publish can hold AWS credentials: "npm ci" runs install scripts/);
+    expect(messages(workflow({ steps: "      - run: |\n          echo start\n          npm install && npm test" }))[0]).toMatch(/"npm install" runs install scripts/);
+    expect(messages(workflow({ steps: "      - run: npx illustrations publish x" }))[0]).toMatch(/use npx --no-install/);
+    expect(messages(workflow({ steps: "      - run: CI=1 yarn install" }))[0]).toMatch(/yarn install/);
+  });
+
+  it("refuses an install that runs scripts on a job that configures AWS credentials", () => {
+    const source = workflow({ job: "      contents: read", steps: `      - uses: ${AWS}\n        with:\n          aws-region: us-east-1\n      - run: npm ci` });
+    expect(messages(source)[0]).toMatch(/can hold AWS credentials/);
+  });
+
+  it("allows installs with scripts on a job without AWS access", () => {
+    expect(messages(workflow({ job: "      contents: read", steps: "      - run: npm ci" }))).toStrictEqual([]);
+  });
+
+  it("refuses secrets", () => {
+    expect(messages(workflow({ steps: "      - run: echo hi\n        env:\n          TOKEN: ${{ secrets.TOKEN }}" }))[0]).toMatch(/reads a secret/);
+    expect(messages(workflow({ steps: `      - uses: ${CHECKOUT}\n        secrets: inherit` }))[0]).toMatch(/passes secrets/);
+    for (const value of ["${{ format('{0}', secrets.T) }}", "${{ format('}}{0}', secrets.T) }}", "${{ Secrets.T }}", "${{ SECRETS['T'] }}", "${{ toJSON(secrets) }}", "a ${{ github.sha }} b ${{ secrets.T }}", "${{\n            secrets.T }}"]) {
+      expect(messages(workflow({ job: "      contents: read", steps: `      - run: echo hi\n        env:\n          A: |\n            ${value}` })), value).toStrictEqual(["reads a secret; these workflows take no secrets"]);
+    }
+    expect(messages(workflow({ job: "      contents: read", steps: "      - run: echo hi\n        if: Secrets.T != ''" }))).toStrictEqual(["reads a secret; these workflows take no secrets"]);
+    // The word alone is no expression.
+    expect(messages(workflow({ job: "      contents: read", steps: "      - run: echo no secrets here" }))).toStrictEqual([]);
+  });
+
+  it("refuses pull_request_target", () => {
+    expect(messages(workflow({ on: "  pull_request_target:" }))[0]).toMatch(/pull_request_target/);
+  });
+
+  it("refuses a key that appears twice in one mapping", () => {
+    const source = workflow({ job: "      contents: read\n      id-token: write\n      contents: read" });
+    expect(messages(source)).toStrictEqual(['"contents" appears twice in one mapping']);
+    // The same key in two different steps is fine.
+    expect(messages(workflow({ job: "      contents: read", steps: "      - run: echo a\n        name: A\n      - run: echo b\n        name: B" }))).toStrictEqual([]);
+  });
+});
+
+describe("one command on a credentialed job", () => {
+  it.each([
+    ["npm ci --ignore-scripts", null],
+    ["npm run publish:release -- x", null],
+    ["npm test", null],
+    ["npx --no-install illustrations", null],
+    ["npm exec --no-install tsx", null],
+    ["git rev-parse HEAD", null],
+    ["npm ci", "runs install scripts"],
+    ["npm i left-pad", "runs install scripts"],
+    ["npm rebuild", "runs install scripts"],
+    ["npm exec tsx", "may install"],
+    ["npx illustrations", "use npx --no-install"],
+    ["npx tsx --no-install", "use npx --no-install"],
+    ["npm ci --ignore-scripts=false", "gives --ignore-scripts a value"],
+    ["npm ci --ignore-scripts=true", "gives --ignore-scripts a value"],
+    ["npm --prefix . ci", "puts an option before npm's command"],
+    ["npm --ignore-scripts ci", "puts an option before npm's command"],
+    ["sudo npm install", "runs npm other than as the command itself"],
+    ["env npm ci --ignore-scripts", "runs npm other than as the command itself"],
+    ['bash -c "npm ci"', "runs npm other than as the command itself"],
+    ["bash -c ./script.sh", "runs through bash"],
+    ["eval x", "runs through eval"],
+    ["npm_config_ignore_scripts=false npm ci --ignore-scripts", "sets npm_config_ignore_scripts for npm"],
+    ["npm publish", "npm publish is not a command this check knows"],
+    ["pnpm install", "only npm and npx are allowed"],
+    ["bun install --ignore-scripts", "only npm and npx are allowed"],
+    ["yarn", "only npm and npx are allowed"],
+  ])("%s", (command, expected) => {
+    const result = checkCredentialedCommand(command);
+    if (expected === null) expect(result).toBeNull();
+    else expect(result).toContain(expected);
+  });
+
+  it("refuses a line continued with a backslash, and npm inside a command substitution", () => {
+    expect(checkCredentialedScript("npm \\\n  ci")).toStrictEqual([
+      '"npm \\" continues on the next line with \\; write each command on one line',
+      '"npm \\": npm \\ is not a command this check knows',
+    ]);
+    expect(checkCredentialedScript('x="$(npm ci)"').join("\n")).toMatch(/"npm ci" runs install scripts/);
+    expect(checkCredentialedScript("echo `npm ci`").join("\n")).toMatch(/"npm ci" runs install scripts/);
+  });
+});
+
+/* The cases the third review found passing the command-by-command reading
+   on a job with id-token: write. A credentialed job may now run only the
+   scripts in its allowlist, exactly. */
+describe("a job that can hold AWS credentials", () => {
+  const credentialed = (run: string, extra = "") =>
+    `on:\n  push:\npermissions: {}\njobs:\n  p:\n    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n${extra}    steps:\n      - run: ${run}\n`;
+
+  it.each<[string, string, string?]>([
+    ["an install flag turned back off", "npm ci --ignore-scripts --no-ignore-scripts"],
+    ["a command in a variable", "$CMD ci"],
+    ["a backslash before the command", "\\npm ci"],
+    ["a command from the matrix", "${{ matrix.cmd }}", "    strategy:\n      matrix:\n        cmd:\n          - npm ci\n"],
+    ["a command the release does not run", "npm test"],
+    ["an allowed command with something after it", "npm ci --ignore-scripts && echo done"],
+    ["an allowed command with an extra option", "npm ci --ignore-scripts --foreground-scripts"],
+  ])("refuses %s", (_what, run, extra) => {
+    const found = messages(credentialed(run, extra ?? ""));
+    expect(found.length, run).toBeGreaterThan(0);
+    expect(found.every((m) => m.startsWith("job p can hold AWS credentials:")), found.join("\n")).toBe(true);
+  });
+
+  it("allows each script the release's publish job runs, and nothing on a job without AWS access is limited this way", () => {
+    expect(messages(credentialed("npm ci --ignore-scripts"))).toStrictEqual([]);
+    expect(messages(credentialed('npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check'))).toStrictEqual([]);
+    expect(messages(credentialed("npm test").replace("      id-token: write\n", "      contents: read\n"))).toStrictEqual([]);
+  });
+
+  it("lists exactly the credentialed jobs' run scripts, and the command reading passes each of the publish job's", () => {
+    const runsOf = (name: string) =>
+      (parse(readWorkflow(name)) as { jobs: { publish: { steps: { run?: string }[] } } }).jobs.publish.steps.flatMap((step) => (step.run === undefined ? [] : [normalizeRun(step.run)]));
+    expect(runsOf("publish-release.yml")).toStrictEqual([...PUBLISH_RUNS]);
+    expect(runsOf("npm-publish.yml")).toStrictEqual([...NPM_RUNS]);
+    for (const run of PUBLISH_RUNS) expect(checkCredentialedScript(run), run).toStrictEqual([]);
+  });
+
+  it("refuses environment variables it does not list, at any level, and a working directory", () => {
+    const step = (extra: string) => credentialed("npm ci --ignore-scripts").replace("      - run: npm ci --ignore-scripts\n", `      - run: npm ci --ignore-scripts\n${extra}`);
+    expect(messages(step("        env:\n          NODE_OPTIONS: --require ./x.js\n"))).toStrictEqual([
+      "job p can hold AWS credentials: environment variable NODE_OPTIONS is not one it may set (its allowlist)",
+    ]);
+    expect(messages(step("        env:\n          BUCKET: x\n"))).toStrictEqual([]);
+    expect(messages(step("        working-directory: other\n"))[0]).toMatch(/may not set working-directory/);
+    expect(messages(credentialed("npm ci --ignore-scripts", "    env:\n      BUCKET: x\n"))[0]).toMatch(/job p sets environment variables/);
+    expect(messages(credentialed("npm ci --ignore-scripts").replace("permissions: {}\n", "permissions: {}\nenv:\n  A: x\n"))[0]).toMatch(/the workflow sets environment variables/);
+  });
+});
+
+/* The cases the review found passing the earlier line-by-line check. Each
+   must now give at least the problem named. */
+const head = "on:\n  push:\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n";
+describe("the cases that fooled the earlier check", () => {
+  it.each([
+    ["an unpinned action in flow style", `${head}    steps:\n      - {uses: actions/checkout@v4}\n`, /uses a flow collection/],
+    ["--ignore-scripts=false", `${head}    permissions:\n      id-token: write\n    steps:\n      - run: npm ci --ignore-scripts=false\n`, /gives --ignore-scripts a value/],
+    ["inline job permissions", `${head}    permissions: { id-token: write, contents: read }\n    steps:\n      - run: npm ci\n`, /uses a flow collection/],
+    ["a local composite action", `${head}    steps:\n      - uses: ./.github/actions/anything\n`, /local actions are not allowed/],
+    ["a reusable workflow with secrets: inherit", "on:\n  push:\npermissions: {}\njobs:\n  a:\n    uses: org/repo/.github/workflows/x.yml@0123456789012345678901234567890123456789 # v1.0.0\n    secrets: inherit\n", /passes secrets/],
+    ["an anchor and alias", `${head}    env: &e\n      A: "1"\n    steps:\n      - run: echo hi\n        env: *e\n`, /alias/],
+    ["defaults that change the shell", `${head}    defaults:\n      run:\n        shell: python {0}\n    steps:\n      - run: print(1)\n`, /defaults is not allowed/],
+    ["a step shell other than bash", `${head}    steps:\n      - run: print(1)\n        shell: python {0}\n`, /shell must be bash/],
+    ["a container", `${head}    container: node:22\n    steps:\n      - run: echo hi\n`, /uses container \(Docker images\)/],
+    ["npm settings in env", `${head}    permissions:\n      id-token: write\n    env:\n      NPM_CONFIG_IGNORE_SCRIPTS: "false"\n    steps:\n      - run: npm ci --ignore-scripts\n`, /NPM_CONFIG_IGNORE_SCRIPTS changes how npm behaves/],
+    ["a second document", `${head}    steps:\n      - run: echo hi\n---\nname: other\n`, /exactly one YAML document/],
+    ["permissions written as one word", `${head}    permissions: read-all\n    steps:\n      - run: echo hi\n`, /permissions must be a mapping/],
+    ["an unknown trigger", "on:\n  workflow_run:\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n", /trigger "workflow_run" is not one this check knows/],
+  ])("%s", (_what, source, expected) => {
+    expect(messages(source).join("\n")).toMatch(expected);
+  });
+
+  it("refuses each of npm --prefix, a continued npm, sudo npm and bash -c npm on a credentialed job", () => {
+    const source = `${head}    permissions:\n      id-token: write\n    steps:\n      - run: npm --prefix . ci\n      - run: |\n          npm \\\n            ci\n      - run: sudo npm install\n      - run: bash -c "npm ci"\n`;
+    const problems = checkWorkflow("test.yml", source, rules);
+    expect(new Set(problems.map((p) => p.line))).toStrictEqual(new Set([10, 11, 14, 15]));
+  });
+});
+
+describe("the reusable publish workflow", () => {
+  type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown> };
+  type Job = { if?: string; needs?: string; permissions?: Record<string, string>; environment?: string; steps: Step[] };
+  const text = readWorkflow("publish-release.yml");
+  const release = parse(text) as { on: { workflow_call: { inputs: Record<string, { required?: boolean }> } }; permissions: object; concurrency: object; jobs: Record<string, Job> };
+  const { test, publish } = release.jobs as { test: Job; publish: Job };
+  const indexOf = (steps: Step[], match: (s: Step) => boolean) => steps.findIndex(match);
+
+  it("takes exactly the role, region and bucket, grants nothing at workflow level, and runs one publish at a time without cancelling one", () => {
+    expect(Object.keys(release.on)).toStrictEqual(["workflow_call"]);
+    expect(Object.entries(release.on.workflow_call.inputs).map(([name, i]) => [name, i.required])).toStrictEqual([["role-arn", true], ["aws-region", true], ["bucket", true]]);
+    expect(release.permissions).toStrictEqual({});
+    expect(release.concurrency).toStrictEqual({ group: "illustrations-kit-publish-${{ github.ref }}", "cancel-in-progress": false });
+  });
+
+  it("runs both jobs only on main with publishing switched on", () => {
+    for (const job of [test, publish]) expect(job.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/main'");
+  });
+
+  it("runs the tests in a job with no AWS access, and passes nothing to the publish job", () => {
+    expect(Object.keys(release.jobs)).toStrictEqual(["test", "publish"]);
+    expect(test.permissions).toStrictEqual({ contents: "read" });
+    expect(test.steps.map((s) => s.run).filter(Boolean)).toStrictEqual([
+      "npm ci --ignore-scripts",
+      "bash node_modules/@illustrata/illustrations-kit/scripts/install-typst.sh",
+      "npx --no-install illustrations doctor",
+      "npm run typecheck",
+      "npm test",
+      'npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases"',
+    ]);
+    expect(publish.needs).toBe("test");
+    expect(text).not.toMatch(/upload-artifact|download-artifact|outputs:/);
+    // No package cache where credentials may be held: another job writes it.
+    expect(publish.steps.find((s) => s.uses?.startsWith("actions/setup-node@"))?.with).toStrictEqual({ "node-version-file": ".nvmrc" });
+  });
+
+  it("has the publish job check out, stop unless at main's head, install without scripts, build and check its own release, and only then take credentials", () => {
+    const s = publish.steps;
+    expect(publish.permissions).toStrictEqual({ contents: "read", "id-token": "write" });
+    expect(publish.environment).toBe("staging-candidates");
+    const checkout = indexOf(s, (x) => x.uses?.startsWith("actions/checkout@") ?? false);
+    const headCheck = indexOf(s, (x) => /git rev-parse --verify refs\/remotes\/origin\/main/.test(x.run ?? "") && /"\$head" != "\$GITHUB_SHA"/.test(x.run ?? "") && /exit 1/.test(x.run ?? ""));
+    const install = indexOf(s, (x) => x.run === "npm ci --ignore-scripts");
+    const build = indexOf(s, (x) => x.run === PUBLISH_RUNS[2]);
+    const check = indexOf(s, (x) => x.run === PUBLISH_RUNS[3]);
+    const inputs = indexOf(s, (x) => /Repository variables not set/.test(x.run ?? ""));
+    const credentials = indexOf(s, (x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@") ?? false);
+    const upload = indexOf(s, (x) => x.run === PUBLISH_RUNS[5]);
+    expect(s[checkout]?.with).toMatchObject({ "persist-credentials": false, "fetch-depth": 0 });
+    const order = [checkout, headCheck, install, build, check, inputs, credentials, upload];
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toStrictEqual(order);
+    expect(credentials).toBe(s.length - 2);
+    expect(upload).toBe(s.length - 1);
+  });
+});
+
+describe("the npm workflow", () => {
+  type Step = { run?: string; uses?: string; with?: Record<string, unknown> };
+  const { verify, publish } = (parse(readWorkflow("npm-publish.yml")) as { jobs: Record<string, { needs?: string; environment?: string; steps: Step[] }> }).jobs;
+  it("stops a tag whose commit is not on main, before anything else runs", () => {
+    expect(verify!.steps[0]).toMatchObject({ uses: expect.stringMatching(/^actions\/checkout@/), with: { "fetch-depth": 0 } });
+    expect(publish).toMatchObject({ needs: "verify", environment: "npm" });
+    const script = verify!.steps[1]!.run!;
+    const dir = mkdtempSync(join(tmpdir(), "illustrations-tag-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Pat Builder", "-c", "user.email=pat@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
+      const run = () => spawnSync("bash", ["-e", "-c", script], { cwd: dir, encoding: "utf8", env: { ...process.env, GITHUB_REF_NAME: "v1.2.3" } });
+      git("init", "--quiet");
+      for (const message of ["first", "second"]) git("commit", "--quiet", "--allow-empty", "-m", message);
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      expect(run().status).toBe(0);
+      git("checkout", "--quiet", "HEAD~1");
+      expect(run().status).toBe(0);
+      git("commit", "--quiet", "--allow-empty", "-m", "elsewhere");
+      expect(run()).toMatchObject({ status: 1, stderr: expect.stringMatching(/^v1\.2\.3 is at [a-f0-9]{40}, which is not on main\. Not publishing\.$/m) });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ---------- a client repository ---------- */
+
+const CALL = "Illustration-innovators/illustrations-kit/.github/workflows";
+const clientCi = (version = "1.2.3") => `name: CI
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+permissions: {}
+concurrency:
+  group: ci-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ci:
+    uses: ${CALL}/client-ci.yml@v${version}
+    permissions:
+      contents: read
+`;
+const clientRelease = (version = "1.2.3") => `name: Release
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions: {}
+jobs:
+  release:
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+    uses: ${CALL}/publish-release.yml@v${version}
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: \${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.DEFINITION_AWS_REGION }}
+      bucket: \${{ vars.DEFINITION_BUCKET }}
+`;
+
+describe("a client repository's workflows", () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+  /** The problems in a repository with these workflow files, kit 1.2.3. */
+  const check = (files: Record<string, string>) => {
+    const root = mkdtempSync(join(tmpdir(), "illustrations-workflows-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, ".github", "workflows", name), text);
+    return checkClientWorkflows(root, clientRules("1.2.3")).map((p) => p.message);
+  };
+  const withRelease = (change: (text: string) => string) => check({ "ci.yml": clientCi(), "release.yml": change(clientRelease()) });
+  const withCi = (change: (text: string) => string) => check({ "ci.yml": change(clientCi()), "release.yml": clientRelease() });
+  const replaced = (from: string, to: string) => (text: string) => {
+    expect(text).toContain(from);
+    return text.replace(from, to);
+  };
+
+  it("pass as the two thin callers, with a small job of the repository's own", () => {
+    const own = `name: Own
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: ${CHECKOUT}
+      - run: echo hi
+`;
+    expect(check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "own.yml": own })).toStrictEqual([]);
+  });
+
+  it("pass as docs/CLIENT_REPO_SETUP.md shows them, at this kit's version", () => {
+    const setup = readFileSync(join(kitRoot, "docs", "CLIENT_REPO_SETUP.md"), "utf8");
+    const files = [...setup.matchAll(/### `\.github\/workflows\/([a-z]+\.yml)`\n\n```yaml\n([^]*?)```/g)].map((m) => [m[1]!, m[2]!] as const);
+    expect(files.map(([name]) => name)).toStrictEqual(["ci.yml", "release.yml"]);
+    const root = mkdtempSync(join(tmpdir(), "illustrations-workflows-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    for (const [name, text] of files) writeFileSync(join(root, ".github", "workflows", name), text);
+    expect(checkClientWorkflows(root)).toStrictEqual([]);
+    expect(setup).toContain(`"@illustrata/illustrations-kit": "${KIT_VERSION}"`);
+  });
+
+  it("must each be called by exactly one job", () => {
+    expect(check({ "ci.yml": clientCi() })).toStrictEqual(["no job calls the kit's publish-release.yml; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)"]);
+    expect(check({ "ci.yml": clientCi(), "ci2.yml": clientCi(), "release.yml": clientRelease() })).toStrictEqual(["2 jobs call the kit's client-ci.yml; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)"]);
+    expect(check({})).toStrictEqual(["no workflow files found"]);
+  });
+
+  it.each([
+    ["another version", "@v1.2.3", "@v1.2.2", /^job release calls publish-release\.yml@v1\.2\.2, but the installed kit is v1\.2\.3; run npx illustrations sync$/],
+    ["a branch", "@v1.2.3", "@main", /but the installed kit is v1\.2\.3/],
+    ["more permissions", "      id-token: write\n", "      id-token: write\n      packages: write\n", /the job that calls publish-release\.yml must have permissions exactly \{"contents":"read","id-token":"write"\}$/],
+    ["fewer permissions", "      id-token: write\n", "", /must have permissions exactly/],
+    ["permissions for the whole workflow", "permissions: {}\n", "permissions:\n  contents: write\n", /^a workflow that calls publish-release\.yml must have permissions exactly \{\}$/],
+    ["secrets passed on", "    with:\n", "    secrets: inherit\n    with:\n", /passes secrets/],
+    ["a secret as an input", "vars.DEFINITION_BUCKET", "secrets.DEFINITION_BUCKET", /reads a secret/],
+    ["a value written out", "${{ vars.DEFINITION_AWS_REGION }}", "us-east-1", /must have with exactly \{"role-arn":/],
+    ["no switch", "    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'\n", "", /must have if exactly "vars\.DEFINITION_PUBLISH_ENABLED == 'true'"$/],
+    ["another switch", "== 'true'", "!= 'false'", /must have if exactly/],
+    ["another branch", "      - main\n", "      - main\n      - staging\n", /must have on exactly \{"push":\{"branches":\["main"\]\},"workflow_dispatch":null\}$/],
+    ["a path filter", "      - main\n", "      - main\n    paths:\n      - products/**\n", /must have on exactly/],
+    ["a pull request trigger", "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n", /must have on exactly/],
+    ["inputs for a manual run", "  workflow_dispatch:\n", "  workflow_dispatch:\n    inputs:\n      a:\n        type: string\n", /must have on exactly/],
+    ["concurrency", "permissions: {}\n", "permissions: {}\nconcurrency:\n  group: release\n", /^a workflow that calls publish-release\.yml may not have "concurrency"$/],
+    ["environment variables", "permissions: {}\n", "permissions: {}\nenv:\n  A: b\n", /^a workflow that calls publish-release\.yml may not have "env"$/],
+    ["a key twice", "permissions: {}\n", "permissions: {}\npermissions: {}\n", /"permissions" appears twice/],
+    ["something to wait for", "    with:\n", "    needs: other\n    with:\n", /^the job that calls publish-release\.yml may not have "needs"$/],
+    ["another job name", "  release:\n", "  publish:\n", /must have one job, named release \(it has publish\)/],
+    ["another job beside it", "jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n", /must have one job, named release \(it has other, release\)/],
+  ])("refuse a publish caller with %s", (_what, from, to, message) => {
+    expect(withRelease(replaced(from, to)).join("\n")).toMatch(new RegExp(message.source, "m"));
+  });
+
+  it.each([
+    ["more permissions", "      contents: read\n", "      contents: write\n", /^the job that calls client-ci\.yml must have permissions exactly \{"contents":"read"\}$/],
+    ["an id-token", "      contents: read\n", "      contents: read\n      id-token: write\n", /must have permissions exactly/],
+    ["inputs", "    permissions:\n", "    with:\n      a: b\n    permissions:\n", /^the job that calls client-ci\.yml may not have "with"$/],
+    ["a job name of its own, which renames the check", "    permissions:\n", "    name: Checks\n    permissions:\n", /^the job that calls client-ci\.yml may not have "name"$/],
+    ["a condition", "    permissions:\n", "    if: github.actor != 'x'\n    permissions:\n", /may not have "if"/],
+    ["a renamed job", "  ci:\n", "  checks:\n", /must have one job, named ci \(it has checks\)/],
+    ["no pull requests", "  pull_request:\n", "", /^a workflow that calls client-ci\.yml must have on exactly \{"pull_request":null,"push":\{"branches":\["main"\]\}\}$/],
+    ["a branches filter", "  pull_request:\n", "  pull_request:\n    branches:\n      - main\n", /must have on exactly/],
+    ["a paths filter", "  pull_request:\n", "  pull_request:\n    paths:\n      - products/**\n", /must have on exactly/],
+    ["a types filter", "  pull_request:\n", "  pull_request:\n    types:\n      - opened\n", /must have on exactly/],
+    ["a path filter on main", "      - main\n", "      - main\n    paths-ignore:\n      - docs/**\n", /must have on exactly/],
+    ["a concurrency group that could cancel a publish", "ci-${{ github.ref }}", "illustrations-kit-publish-${{ github.ref }}", /must have concurrency exactly/],
+    ["environment variables", "permissions: {}\n", "permissions: {}\nenv:\n  A: b\n", /may not have "env"/],
+  ])("refuse a CI caller with %s", (_what, from, to, message) => {
+    expect(withCi(replaced(from, to)).join("\n")).toMatch(new RegExp(message.source, "m"));
+  });
+
+  it("may name the workflow, order its keys and leave out CI's concurrency", () => {
+    expect(withCi((text) => text.replace("name: CI\n", "").replace(/concurrency:\n.*\n.*\n/, ""))).toStrictEqual([]);
+    expect(withRelease((text) => `${text.replace("name: Release\n", "").replace("permissions: {}\n", "")}permissions: {}\nname: Publish\n`)).toStrictEqual([]);
+  });
+
+  it("refuse any other reusable workflow, and any other job that can hold cloud credentials", () => {
+    const job = (body: string) => check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "x.yml": `on:\n  push:\npermissions: {}\njobs:\n  x:\n${body}` });
+    expect(job(`    uses: org/repo/.github/workflows/x.yml@${"0".repeat(40)} # v1.0.0\n`)[0]).toMatch(/only the kit's client-ci\.yml and publish-release\.yml may be called/);
+    expect(job(`    uses: ${CALL}/npm-publish.yml@v1.2.3\n`)[0]).toMatch(/only the kit's client-ci\.yml and publish-release\.yml may be called/);
+    const credentials = /^job x can hold cloud credentials .*; only the job that calls publish-release\.yml may$/;
+    expect(job("    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n    steps:\n      - run: npm ci --ignore-scripts\n")[0]).toMatch(credentials);
+    expect(job(`    runs-on: ubuntu-latest\n    steps:\n      - uses: ${AWS}\n`)[0]).toMatch(credentials);
+    expect(job("    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n")[0]).toMatch(/not pinned to a full commit SHA/);
+  });
+});

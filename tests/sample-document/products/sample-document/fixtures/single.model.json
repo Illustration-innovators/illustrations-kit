@@ -1,0 +1,149 @@
+{
+  "modelVersion": "1.0",
+  "productName": "Sample Deferred Annuity",
+  "preparedOn": "2026-12-07",
+  "summary": {
+    "premium": {
+      "value": 100000,
+      "display": "$100,000",
+      "source": {
+        "kind": "request",
+        "ref": "Premium"
+      }
+    },
+    "issueAge": {
+      "value": 90,
+      "display": "90",
+      "source": {
+        "kind": "request",
+        "ref": "IssueAge"
+      }
+    },
+    "maturityAge": {
+      "value": 100,
+      "display": "100",
+      "source": {
+        "kind": "constant",
+        "ref": "maturityAge"
+      }
+    },
+    "yearsToMaturity": {
+      "value": 10,
+      "display": "10",
+      "source": {
+        "kind": "derivation",
+        "ref": "yearsToMaturity"
+      }
+    },
+    "rate": {
+      "value": 0.0325,
+      "display": "3.25%",
+      "source": {
+        "kind": "output",
+        "ref": "Rate"
+      }
+    }
+  },
+  "ledger": [
+    {
+      "year": "Issue",
+      "age": {
+        "value": 90,
+        "display": "90",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[0].Age"
+        }
+      },
+      "accountValue": {
+        "value": 100000,
+        "display": "$100,000",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[0].Value"
+        }
+      }
+    },
+    {
+      "year": "1",
+      "age": {
+        "value": 91,
+        "display": "91",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[1].Age"
+        }
+      },
+      "accountValue": {
+        "value": 103250.4,
+        "display": "$103,250",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[1].Value"
+        }
+      }
+    },
+    {
+      "year": "2",
+      "age": {
+        "value": 92,
+        "display": "92",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[2].Age"
+        }
+      },
+      "accountValue": {
+        "value": 106606.45,
+        "display": "$106,606",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[2].Value"
+        }
+      }
+    },
+    {
+      "year": "3",
+      "age": {
+        "value": 93,
+        "display": "93",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[3].Age"
+        }
+      },
+      "accountValue": {
+        "value": 110071.5,
+        "display": "$110,072",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[3].Value"
+        }
+      }
+    },
+    {
+      "year": "Maturity",
+      "age": {
+        "value": 100,
+        "display": "100",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[4].Age"
+        }
+      },
+      "accountValue": {
+        "value": 137689.43,
+        "display": "$137,689",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[4].Value"
+        }
+      }
+    }
+  ],
+  "document": {
+    "owner": "Dana Rivers",
+    "jointOwner": null,
+    "footer": "Made up for the kit's tests."
+  }
+}

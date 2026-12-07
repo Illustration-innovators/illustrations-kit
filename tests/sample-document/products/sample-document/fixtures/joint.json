@@ -1,0 +1,14 @@
+{
+  "request": { "Premium": 250000, "IssueAge": 97, "OwnerType": "Joint", "OwnerName": "Dana Rivers", "JointName": "Lee Rivers" },
+  "outputs": {
+    "Ledger": [
+      { "Contract Year": "Issue", "Age": 97, "Value": 250000 },
+      { "Contract Year": 1, "Age": 98, "Value": 258125 },
+      { "Contract Year": 2, "Age": 99, "Value": 266514.06 },
+      { "Contract Year": "Maturity", "Age": 100, "Value": 275175.77 }
+    ],
+    "Rate": 0.0325,
+    "Notes": [{ "Text": "An output the release does not declare." }]
+  },
+  "responseMeta": { "version": "0.1.0", "version_id": "44444444-4444-4444-8444-444444444444", "compiler_version": "1.2.0" }
+}

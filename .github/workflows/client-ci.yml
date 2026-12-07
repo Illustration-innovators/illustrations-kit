@@ -1,0 +1,51 @@
+# Reusable workflow: the whole CI of a client's illustrations repository, so
+# the repository's own ci.yml is a few lines and every repository gets CI
+# fixes through a kit upgrade. Called at the tag of the installed kit
+# (npx illustrations sync keeps it in step; npx illustrations check-workflows
+# refuses any other):
+#
+#   jobs:
+#     ci:
+#       uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v<version>
+#       permissions:
+#         contents: read
+#
+# It checks the set-up (doctor: client keys, workflows, AGENTS.md, root
+# files, design suites, Typst), types and tests, then builds every release
+# and checks it as the publisher would. No AWS access and no secrets. Typst
+# is installed for the page tests and design mode.
+name: Illustrations CI
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Set-up, typecheck, tests, release build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install Typst 0.15.1
+        run: bash node_modules/@illustrata/illustrations-kit/scripts/install-typst.sh
+      # The template repository itself keeps the sample's client key.
+      - name: Set-up
+        env:
+          ILLUSTRATA_IS_TEMPLATE: ${{ github.event.repository.is_template }}
+        run: npx --no-install illustrations doctor
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build the releases
+        run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases"
+      - name: Check the releases as the publisher does
+        run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check

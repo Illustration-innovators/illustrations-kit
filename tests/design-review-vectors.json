@@ -1,0 +1,8236 @@
+{
+  "vectorsVersion": 1,
+  "designWorkbookVersion": "design",
+  "placeholders": [
+    {
+      "name": "V1 contract 1 blanks numbers, keeps listed columns and strings, applies set",
+      "outputs": {
+        "Rate": 0.045,
+        "Label": "Guaranteed",
+        "Ledger": [
+          {
+            "Year": 1,
+            "Value": 1045.5,
+            "Note": "x"
+          },
+          {
+            "Year": 2,
+            "Value": 1093.1,
+            "Note": null
+          }
+        ]
+      },
+      "rules": {
+        "keepColumns": {
+          "Ledger": [
+            "Year"
+          ]
+        },
+        "set": [
+          {
+            "output": "Rate",
+            "value": 0.05
+          }
+        ]
+      },
+      "request": {
+        "ProductCode": "A"
+      },
+      "run": null,
+      "expect": {
+        "Rate": 0.05,
+        "Label": "Guaranteed",
+        "Ledger": [
+          {
+            "Year": 1,
+            "Value": 0,
+            "Note": "x"
+          },
+          {
+            "Year": 2,
+            "Value": 0,
+            "Note": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "V2 contract 2 with when and run",
+      "outputs": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0.1
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0.2
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      },
+      "rules": {
+        "keepColumns": {
+          "Rates": [
+            "Segment #"
+          ],
+          "Totals": [
+            "*"
+          ]
+        },
+        "set": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum with Bonus"
+            },
+            "run": "current",
+            "output": "Rates",
+            "match": {
+              "Segment #": "PremBonus"
+            },
+            "column": "Current Cap/Par Rate",
+            "value": 0.12
+          }
+        ]
+      },
+      "request": {
+        "ProductCode": "FIA Accum with Bonus"
+      },
+      "run": "current",
+      "expect": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0.12
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      }
+    },
+    {
+      "name": "V3 another run skips the rule",
+      "outputs": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0.1
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0.2
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      },
+      "rules": {
+        "keepColumns": {
+          "Rates": [
+            "Segment #"
+          ],
+          "Totals": [
+            "*"
+          ]
+        },
+        "set": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum with Bonus"
+            },
+            "run": "current",
+            "output": "Rates",
+            "match": {
+              "Segment #": "PremBonus"
+            },
+            "column": "Current Cap/Par Rate",
+            "value": 0.12
+          }
+        ]
+      },
+      "request": {
+        "ProductCode": "FIA Accum with Bonus"
+      },
+      "run": "guaranteed",
+      "expect": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      }
+    },
+    {
+      "name": "V4 a match no row has is an error",
+      "outputs": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0.1
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0.2
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      },
+      "rules": {
+        "keepColumns": {
+          "Rates": [
+            "Segment #"
+          ],
+          "Totals": [
+            "*"
+          ]
+        },
+        "set": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum with Bonus"
+            },
+            "run": "current",
+            "output": "Rates",
+            "match": {
+              "Segment #": "Nope"
+            },
+            "column": "Current Cap/Par Rate",
+            "value": 0.12
+          }
+        ]
+      },
+      "request": {
+        "ProductCode": "FIA Accum with Bonus"
+      },
+      "run": "current",
+      "error": "placeholder: no row of Rates matches"
+    },
+    {
+      "name": "a contract 1 rule with run never applies",
+      "outputs": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0.1
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0.2
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      },
+      "rules": {
+        "keepColumns": {
+          "Rates": [
+            "Segment #"
+          ],
+          "Totals": [
+            "*"
+          ]
+        },
+        "set": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum with Bonus"
+            },
+            "run": "current",
+            "output": "Rates",
+            "match": {
+              "Segment #": "PremBonus"
+            },
+            "column": "Current Cap/Par Rate",
+            "value": 0.12
+          }
+        ]
+      },
+      "request": {
+        "ProductCode": "FIA Accum with Bonus"
+      },
+      "run": null,
+      "expect": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      }
+    },
+    {
+      "name": "a when that does not match skips the rule",
+      "outputs": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0.1
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0.2
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      },
+      "rules": {
+        "keepColumns": {
+          "Rates": [
+            "Segment #"
+          ],
+          "Totals": [
+            "*"
+          ]
+        },
+        "set": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum with Bonus"
+            },
+            "run": "current",
+            "output": "Rates",
+            "match": {
+              "Segment #": "PremBonus"
+            },
+            "column": "Current Cap/Par Rate",
+            "value": 0.12
+          }
+        ]
+      },
+      "request": {
+        "ProductCode": "FIA GLWB"
+      },
+      "run": "current",
+      "expect": {
+        "Rates": [
+          {
+            "Segment #": "PremBonus",
+            "Current Cap/Par Rate": 0
+          },
+          {
+            "Segment #": "S1",
+            "Current Cap/Par Rate": 0
+          }
+        ],
+        "Totals": {
+          "Max": 9,
+          "Name": "n"
+        }
+      }
+    },
+    {
+      "name": "keep * leaves the whole output, nested numbers included",
+      "outputs": {
+        "T": {
+          "a": 1,
+          "b": [
+            2,
+            {
+              "c": 3
+            }
+          ]
+        },
+        "U": {
+          "a": 1
+        }
+      },
+      "rules": {
+        "keepColumns": {
+          "T": [
+            "*"
+          ]
+        },
+        "set": []
+      },
+      "request": {},
+      "run": null,
+      "expect": {
+        "T": {
+          "a": 1,
+          "b": [
+            2,
+            {
+              "c": 3
+            }
+          ]
+        },
+        "U": {
+          "a": 0
+        }
+      }
+    },
+    {
+      "name": "nested arrays are blanked; booleans, strings and null are kept",
+      "outputs": {
+        "G": [
+          [
+            1,
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "F": true,
+        "N": {
+          "a": {
+            "b": 5,
+            "c": "k",
+            "d": null
+          }
+        }
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": []
+      },
+      "request": {},
+      "run": null,
+      "expect": {
+        "G": [
+          [
+            0,
+            0
+          ],
+          [
+            0
+          ]
+        ],
+        "F": true,
+        "N": {
+          "a": {
+            "b": 0,
+            "c": "k",
+            "d": null
+          }
+        }
+      }
+    },
+    {
+      "name": "a kept key is kept at any depth of its output",
+      "outputs": {
+        "Ledger": [
+          {
+            "Year": 1,
+            "Sub": {
+              "Year": 2,
+              "V": 3
+            }
+          }
+        ]
+      },
+      "rules": {
+        "keepColumns": {
+          "Ledger": [
+            "Year"
+          ]
+        },
+        "set": []
+      },
+      "request": {},
+      "run": null,
+      "expect": {
+        "Ledger": [
+          {
+            "Year": 1,
+            "Sub": {
+              "Year": 2,
+              "V": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "a rule with match on a table with no rows is an error",
+      "outputs": {
+        "T": []
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "output": "T",
+            "match": {
+              "k": "a"
+            },
+            "column": "v",
+            "value": 1
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "error": "placeholder: no row of T matches"
+    },
+    {
+      "name": "a table rule without match sets the column on every object row",
+      "outputs": {
+        "T": [
+          {
+            "a": 1
+          },
+          {
+            "a": 2,
+            "b": "x"
+          },
+          5
+        ]
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "output": "T",
+            "column": "a",
+            "value": 9
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "expect": {
+        "T": [
+          {
+            "a": 9
+          },
+          {
+            "a": 9,
+            "b": "x"
+          },
+          0
+        ]
+      }
+    },
+    {
+      "name": "match compares strictly, null included",
+      "outputs": {
+        "T": [
+          {
+            "k": null,
+            "v": 1
+          },
+          {
+            "k": "null",
+            "v": 2
+          },
+          {
+            "v": 3
+          }
+        ]
+      },
+      "rules": {
+        "keepColumns": {
+          "T": [
+            "k"
+          ]
+        },
+        "set": [
+          {
+            "output": "T",
+            "match": {
+              "k": null
+            },
+            "column": "v",
+            "value": 7
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "expect": {
+        "T": [
+          {
+            "k": null,
+            "v": 7
+          },
+          {
+            "k": "null",
+            "v": 0
+          },
+          {
+            "v": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "rules apply in order; a later rule wins",
+      "outputs": {
+        "R": 1
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "output": "R",
+            "value": 2
+          },
+          {
+            "output": "R",
+            "value": "later"
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "expect": {
+        "R": "later"
+      }
+    },
+    {
+      "name": "a when with notEquals holds for a missing field",
+      "outputs": {
+        "R": 1
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "when": {
+              "field": "Rider",
+              "notEquals": "GLWB"
+            },
+            "output": "R",
+            "value": 7
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "expect": {
+        "R": 7
+      }
+    },
+    {
+      "name": "a rule naming no output is an error",
+      "outputs": {
+        "A": 1
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "output": "B",
+            "value": 1
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "error": "placeholder: no output B"
+    },
+    {
+      "name": "a table rule without column is an error",
+      "outputs": {
+        "T": [
+          {
+            "k": "a"
+          }
+        ]
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "output": "T",
+            "value": 1
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "error": "placeholder: column required for table T"
+    },
+    {
+      "name": "column on a value that is not a table is an error",
+      "outputs": {
+        "A": 1
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "output": "A",
+            "column": "x",
+            "value": 1
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "error": "placeholder: A is not a table"
+    },
+    {
+      "name": "a rule that is skipped does not need its output",
+      "outputs": {
+        "A": 1
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "when": {
+              "field": "P",
+              "equals": "x"
+            },
+            "output": "Missing",
+            "value": 1
+          }
+        ]
+      },
+      "request": {
+        "P": "y"
+      },
+      "run": null,
+      "expect": {
+        "A": 0
+      }
+    }
+  ],
+  "conditions": [
+    {
+      "name": "equals is strict: 1 is not \"1\"",
+      "condition": {
+        "field": "A",
+        "equals": 1
+      },
+      "request": {
+        "A": "1"
+      },
+      "expect": false
+    },
+    {
+      "name": "equals matches the same value",
+      "condition": {
+        "field": "A",
+        "equals": 1
+      },
+      "request": {
+        "A": 1
+      },
+      "expect": true
+    },
+    {
+      "name": "0 does not equal false",
+      "condition": {
+        "field": "A",
+        "equals": false
+      },
+      "request": {
+        "A": 0
+      },
+      "expect": false
+    },
+    {
+      "name": "a missing field does not equal null",
+      "condition": {
+        "field": "A",
+        "equals": null
+      },
+      "request": {},
+      "expect": false
+    },
+    {
+      "name": "a null field equals null",
+      "condition": {
+        "field": "A",
+        "equals": null
+      },
+      "request": {
+        "A": null
+      },
+      "expect": true
+    },
+    {
+      "name": "notEquals holds for a missing field",
+      "condition": {
+        "field": "A",
+        "notEquals": "x"
+      },
+      "request": {},
+      "expect": true
+    },
+    {
+      "name": "notEquals null holds for a missing field",
+      "condition": {
+        "field": "A",
+        "notEquals": null
+      },
+      "request": {},
+      "expect": true
+    },
+    {
+      "name": "notEquals null fails for a null field",
+      "condition": {
+        "field": "A",
+        "notEquals": null
+      },
+      "request": {
+        "A": null
+      },
+      "expect": false
+    },
+    {
+      "name": "notEquals fails for an equal value",
+      "condition": {
+        "field": "A",
+        "notEquals": 1
+      },
+      "request": {
+        "A": 1
+      },
+      "expect": false
+    },
+    {
+      "name": "in holds for a listed value",
+      "condition": {
+        "field": "A",
+        "in": [
+          5,
+          6
+        ]
+      },
+      "request": {
+        "A": 6
+      },
+      "expect": true
+    },
+    {
+      "name": "in fails for an unlisted value",
+      "condition": {
+        "field": "A",
+        "in": [
+          5,
+          6
+        ]
+      },
+      "request": {
+        "A": "6"
+      },
+      "expect": false
+    },
+    {
+      "name": "in [null] fails for a missing field",
+      "condition": {
+        "field": "A",
+        "in": [
+          null
+        ]
+      },
+      "request": {},
+      "expect": false
+    },
+    {
+      "name": "in [null] holds for a null field",
+      "condition": {
+        "field": "A",
+        "in": [
+          null
+        ]
+      },
+      "request": {
+        "A": null
+      },
+      "expect": true
+    },
+    {
+      "name": "an inherited property is not a request field",
+      "condition": {
+        "field": "toString",
+        "notEquals": 1
+      },
+      "request": {},
+      "expect": true
+    },
+    {
+      "name": "all and any nest",
+      "condition": {
+        "all": [
+          {
+            "field": "P",
+            "in": [
+              "GLWB",
+              "Bonus"
+            ]
+          },
+          {
+            "any": [
+              {
+                "field": "Y",
+                "equals": 5
+              },
+              {
+                "field": "Y",
+                "equals": 6
+              }
+            ]
+          }
+        ]
+      },
+      "request": {
+        "P": "GLWB",
+        "Y": 6
+      },
+      "expect": true
+    },
+    {
+      "name": "all fails when one part fails",
+      "condition": {
+        "all": [
+          {
+            "field": "P",
+            "in": [
+              "GLWB",
+              "Bonus"
+            ]
+          },
+          {
+            "any": [
+              {
+                "field": "Y",
+                "equals": 5
+              },
+              {
+                "field": "Y",
+                "equals": 6
+              }
+            ]
+          }
+        ]
+      },
+      "request": {
+        "P": "GLWB",
+        "Y": 4
+      },
+      "expect": false
+    },
+    {
+      "name": "any holds when one part holds",
+      "condition": {
+        "any": [
+          {
+            "field": "A",
+            "equals": 1
+          },
+          {
+            "all": [
+              {
+                "field": "B",
+                "notEquals": 2
+              },
+              {
+                "field": "C",
+                "equals": true
+              }
+            ]
+          }
+        ]
+      },
+      "request": {
+        "B": 3,
+        "C": true
+      },
+      "expect": true
+    }
+  ],
+  "caseFor": [
+    {
+      "name": "the first matching base wins",
+      "bases": [
+        {
+          "when": {
+            "field": "ProductCode",
+            "equals": "FIA Accum"
+          },
+          "case": "base"
+        },
+        {
+          "when": {
+            "any": [
+              {
+                "field": "ProductCode",
+                "equals": "FIA Accum with Bonus"
+              },
+              {
+                "field": "Bonus",
+                "in": [
+                  1,
+                  2
+                ]
+              }
+            ]
+          },
+          "case": "bonus"
+        },
+        {
+          "when": {
+            "field": "ProductCode",
+            "notEquals": "Other"
+          },
+          "case": "notOther"
+        }
+      ],
+      "defaultCase": "glwb",
+      "request": {
+        "ProductCode": "FIA Accum",
+        "Bonus": 1
+      },
+      "expect": "base"
+    },
+    {
+      "name": "an any condition picks a base",
+      "bases": [
+        {
+          "when": {
+            "field": "ProductCode",
+            "equals": "FIA Accum"
+          },
+          "case": "base"
+        },
+        {
+          "when": {
+            "any": [
+              {
+                "field": "ProductCode",
+                "equals": "FIA Accum with Bonus"
+              },
+              {
+                "field": "Bonus",
+                "in": [
+                  1,
+                  2
+                ]
+              }
+            ]
+          },
+          "case": "bonus"
+        },
+        {
+          "when": {
+            "field": "ProductCode",
+            "notEquals": "Other"
+          },
+          "case": "notOther"
+        }
+      ],
+      "defaultCase": "glwb",
+      "request": {
+        "ProductCode": "Other",
+        "Bonus": 2
+      },
+      "expect": "bonus"
+    },
+    {
+      "name": "notEquals holds for a missing field",
+      "bases": [
+        {
+          "when": {
+            "field": "ProductCode",
+            "equals": "FIA Accum"
+          },
+          "case": "base"
+        },
+        {
+          "when": {
+            "any": [
+              {
+                "field": "ProductCode",
+                "equals": "FIA Accum with Bonus"
+              },
+              {
+                "field": "Bonus",
+                "in": [
+                  1,
+                  2
+                ]
+              }
+            ]
+          },
+          "case": "bonus"
+        },
+        {
+          "when": {
+            "field": "ProductCode",
+            "notEquals": "Other"
+          },
+          "case": "notOther"
+        }
+      ],
+      "defaultCase": "glwb",
+      "request": {},
+      "expect": "notOther"
+    },
+    {
+      "name": "no match falls back to defaultCase",
+      "bases": [
+        {
+          "when": {
+            "field": "ProductCode",
+            "equals": "FIA Accum"
+          },
+          "case": "base"
+        },
+        {
+          "when": {
+            "any": [
+              {
+                "field": "ProductCode",
+                "equals": "FIA Accum with Bonus"
+              },
+              {
+                "field": "Bonus",
+                "in": [
+                  1,
+                  2
+                ]
+              }
+            ]
+          },
+          "case": "bonus"
+        },
+        {
+          "when": {
+            "field": "ProductCode",
+            "notEquals": "Other"
+          },
+          "case": "notOther"
+        }
+      ],
+      "defaultCase": "glwb",
+      "request": {
+        "ProductCode": "Other"
+      },
+      "expect": "glwb"
+    },
+    {
+      "name": "no bases is defaultCase",
+      "bases": [],
+      "defaultCase": "only",
+      "request": {
+        "ProductCode": "FIA Accum"
+      },
+      "expect": "only"
+    }
+  ],
+  "sampleFill": [
+    {
+      "name": "a revealed empty input takes its sample",
+      "review": {
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product"
+          },
+          {
+            "id": "owner",
+            "label": "Owner",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "sample": "FIA Accum"
+          },
+          {
+            "field": "OwnerName",
+            "section": "owner",
+            "control": "text",
+            "sample": "Sample Owner"
+          },
+          {
+            "field": "OwnerAge",
+            "section": "owner",
+            "control": "number"
+          }
+        ]
+      },
+      "before": {
+        "ProductCode": "FIA Accum"
+      },
+      "after": {
+        "ProductCode": "FIA GLWB"
+      },
+      "expect": {
+        "request": {
+          "ProductCode": "FIA GLWB",
+          "OwnerName": "Sample Owner"
+        },
+        "filled": [
+          "OwnerName"
+        ]
+      }
+    },
+    {
+      "name": "null and empty text count as empty",
+      "review": {
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product"
+          },
+          {
+            "id": "owner",
+            "label": "Owner",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "sample": "FIA Accum"
+          },
+          {
+            "field": "OwnerName",
+            "section": "owner",
+            "control": "text",
+            "sample": "Sample Owner"
+          },
+          {
+            "field": "OwnerAge",
+            "section": "owner",
+            "control": "number"
+          }
+        ]
+      },
+      "before": {
+        "ProductCode": "FIA Accum",
+        "OwnerName": null
+      },
+      "after": {
+        "ProductCode": "FIA GLWB",
+        "OwnerName": ""
+      },
+      "expect": {
+        "request": {
+          "ProductCode": "FIA GLWB",
+          "OwnerName": "Sample Owner"
+        },
+        "filled": [
+          "OwnerName"
+        ]
+      }
+    },
+    {
+      "name": "an input already shown is never filled, so a cleared value stays clear",
+      "review": {
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product"
+          },
+          {
+            "id": "owner",
+            "label": "Owner",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "sample": "FIA Accum"
+          },
+          {
+            "field": "OwnerName",
+            "section": "owner",
+            "control": "text",
+            "sample": "Sample Owner"
+          },
+          {
+            "field": "OwnerAge",
+            "section": "owner",
+            "control": "number"
+          }
+        ]
+      },
+      "before": {
+        "ProductCode": "FIA GLWB",
+        "OwnerName": "Someone"
+      },
+      "after": {
+        "ProductCode": "FIA GLWB",
+        "OwnerName": ""
+      },
+      "expect": {
+        "request": {
+          "ProductCode": "FIA GLWB",
+          "OwnerName": ""
+        },
+        "filled": []
+      }
+    },
+    {
+      "name": "an always-shown empty input is never filled",
+      "review": {
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product"
+          },
+          {
+            "id": "owner",
+            "label": "Owner",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "sample": "FIA Accum"
+          },
+          {
+            "field": "OwnerName",
+            "section": "owner",
+            "control": "text",
+            "sample": "Sample Owner"
+          },
+          {
+            "field": "OwnerAge",
+            "section": "owner",
+            "control": "number"
+          }
+        ]
+      },
+      "before": {},
+      "after": {
+        "OwnerAge": 40
+      },
+      "expect": {
+        "request": {
+          "OwnerAge": 40
+        },
+        "filled": []
+      }
+    },
+    {
+      "name": "a value already there is kept when the input is shown again",
+      "review": {
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product"
+          },
+          {
+            "id": "owner",
+            "label": "Owner",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "sample": "FIA Accum"
+          },
+          {
+            "field": "OwnerName",
+            "section": "owner",
+            "control": "text",
+            "sample": "Sample Owner"
+          },
+          {
+            "field": "OwnerAge",
+            "section": "owner",
+            "control": "number"
+          }
+        ]
+      },
+      "before": {
+        "ProductCode": "FIA Accum",
+        "OwnerName": "Kept Name"
+      },
+      "after": {
+        "ProductCode": "FIA GLWB",
+        "OwnerName": "Kept Name"
+      },
+      "expect": {
+        "request": {
+          "ProductCode": "FIA GLWB",
+          "OwnerName": "Kept Name"
+        },
+        "filled": []
+      }
+    },
+    {
+      "name": "a filled sample that shows more inputs fills those too, in fill order",
+      "review": {
+        "sections": [
+          {
+            "id": "main",
+            "label": "Main"
+          }
+        ],
+        "inputs": [
+          {
+            "field": "Detail",
+            "section": "main",
+            "control": "text",
+            "showWhen": {
+              "field": "Mode",
+              "equals": "custom"
+            },
+            "sample": "Sample detail"
+          },
+          {
+            "field": "Mode",
+            "section": "main",
+            "control": "select",
+            "showWhen": {
+              "field": "Rider",
+              "equals": true
+            },
+            "sample": "custom"
+          },
+          {
+            "field": "Rider",
+            "section": "main",
+            "control": "toggle"
+          }
+        ]
+      },
+      "before": {
+        "Rider": false
+      },
+      "after": {
+        "Rider": true
+      },
+      "expect": {
+        "request": {
+          "Rider": true,
+          "Mode": "custom",
+          "Detail": "Sample detail"
+        },
+        "filled": [
+          "Mode",
+          "Detail"
+        ]
+      }
+    },
+    {
+      "name": "a section showWhen must hold too",
+      "review": {
+        "sections": [
+          {
+            "id": "main",
+            "label": "Main"
+          },
+          {
+            "id": "income",
+            "label": "Income",
+            "showWhen": {
+              "field": "Rider",
+              "equals": true
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "Rider",
+            "section": "main",
+            "control": "toggle"
+          },
+          {
+            "field": "Mode",
+            "section": "main",
+            "control": "select"
+          },
+          {
+            "field": "StartYear",
+            "section": "income",
+            "control": "number",
+            "sample": 5
+          },
+          {
+            "field": "Joint",
+            "section": "income",
+            "control": "toggle",
+            "showWhen": {
+              "field": "Mode",
+              "equals": "joint"
+            },
+            "sample": true
+          }
+        ]
+      },
+      "before": {
+        "Rider": false,
+        "Mode": "joint"
+      },
+      "after": {
+        "Rider": true,
+        "Mode": "joint"
+      },
+      "expect": {
+        "request": {
+          "Rider": true,
+          "Mode": "joint",
+          "StartYear": 5,
+          "Joint": true
+        },
+        "filled": [
+          "StartYear",
+          "Joint"
+        ]
+      }
+    },
+    {
+      "name": "an input whose own showWhen holds stays empty while its section is hidden",
+      "review": {
+        "sections": [
+          {
+            "id": "main",
+            "label": "Main"
+          },
+          {
+            "id": "income",
+            "label": "Income",
+            "showWhen": {
+              "field": "Rider",
+              "equals": true
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "Rider",
+            "section": "main",
+            "control": "toggle"
+          },
+          {
+            "field": "Mode",
+            "section": "main",
+            "control": "select"
+          },
+          {
+            "field": "StartYear",
+            "section": "income",
+            "control": "number",
+            "sample": 5
+          },
+          {
+            "field": "Joint",
+            "section": "income",
+            "control": "toggle",
+            "showWhen": {
+              "field": "Mode",
+              "equals": "joint"
+            },
+            "sample": true
+          }
+        ]
+      },
+      "before": {
+        "Rider": false,
+        "Mode": "single"
+      },
+      "after": {
+        "Rider": false,
+        "Mode": "joint"
+      },
+      "expect": {
+        "request": {
+          "Rider": false,
+          "Mode": "joint"
+        },
+        "filled": []
+      }
+    },
+    {
+      "name": "0 and false are values, not empty",
+      "review": {
+        "sections": [
+          {
+            "id": "main",
+            "label": "Main"
+          },
+          {
+            "id": "income",
+            "label": "Income",
+            "showWhen": {
+              "field": "Rider",
+              "equals": true
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "Rider",
+            "section": "main",
+            "control": "toggle"
+          },
+          {
+            "field": "Mode",
+            "section": "main",
+            "control": "select"
+          },
+          {
+            "field": "StartYear",
+            "section": "income",
+            "control": "number",
+            "sample": 5
+          },
+          {
+            "field": "Joint",
+            "section": "income",
+            "control": "toggle",
+            "showWhen": {
+              "field": "Mode",
+              "equals": "joint"
+            },
+            "sample": true
+          }
+        ]
+      },
+      "before": {
+        "Rider": false,
+        "Mode": "joint"
+      },
+      "after": {
+        "Rider": true,
+        "Mode": "joint",
+        "StartYear": 0,
+        "Joint": false
+      },
+      "expect": {
+        "request": {
+          "Rider": true,
+          "Mode": "joint",
+          "StartYear": 0,
+          "Joint": false
+        },
+        "filled": []
+      }
+    }
+  ],
+  "readerFiles": [
+    {
+      "name": "a valid file",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "no groups key",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "unknown keys at every level are ignored",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages",
+            "icon": "box"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB",
+                "hint": "Most common"
+              }
+            ],
+            "placeholderText": "Pick one"
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100,
+              "tolerance": 0.01
+            },
+            "note": "x"
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum",
+              "comment": "c"
+            },
+            "case": "base",
+            "note": "why"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1,
+              "comment": "c"
+            }
+          ],
+          "note": "x"
+        },
+        "futureTopLevel": {
+          "anything": true
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "reviewVersion 2 is refused",
+      "file": {
+        "reviewVersion": 2,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": "a new shape",
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "is version 2"
+    },
+    {
+      "name": "no reviewVersion is refused",
+      "file": {
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "reviewVersion"
+    },
+    {
+      "name": "a text reviewVersion is refused",
+      "file": {
+        "reviewVersion": "1",
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "reviewVersion"
+    },
+    {
+      "name": "a section id with capitals is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "Product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "Product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "Product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "Product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "sections[0].id"
+    },
+    {
+      "name": "a section id of 101 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "sections[0].id"
+    },
+    {
+      "name": "a section id of 100 characters is accepted",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "a group id with capitals is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "Alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "Alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "Alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "groups[0].id"
+    },
+    {
+      "name": "an empty field name is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[3].field"
+    },
+    {
+      "name": "a field name of 201 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[3].field"
+    },
+    {
+      "name": "a field name of 200 characters is accepted",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "a condition field of 201 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "bases[0].when.field"
+    },
+    {
+      "name": "an empty section label is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": ""
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "sections[0].label"
+    },
+    {
+      "name": "a label of 201 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ],
+            "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[0].label"
+    },
+    {
+      "name": "an empty option label is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": ""
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[0].options[0].label"
+    },
+    {
+      "name": "a unit of 41 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[1].unit"
+    },
+    {
+      "name": "a description of 2001 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages",
+            "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "sections[0].description"
+    },
+    {
+      "name": "help of 2001 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ],
+            "help": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[0].help"
+    },
+    {
+      "name": "help of 2000 characters is accepted",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ],
+            "help": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "a document name of 101 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "document"
+    },
+    {
+      "name": "an operation name of 101 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "operation"
+    },
+    {
+      "name": "a list of 1001 entries is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "A",
+              "in": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114,
+                115,
+                116,
+                117,
+                118,
+                119,
+                120,
+                121,
+                122,
+                123,
+                124,
+                125,
+                126,
+                127,
+                128,
+                129,
+                130,
+                131,
+                132,
+                133,
+                134,
+                135,
+                136,
+                137,
+                138,
+                139,
+                140,
+                141,
+                142,
+                143,
+                144,
+                145,
+                146,
+                147,
+                148,
+                149,
+                150,
+                151,
+                152,
+                153,
+                154,
+                155,
+                156,
+                157,
+                158,
+                159,
+                160,
+                161,
+                162,
+                163,
+                164,
+                165,
+                166,
+                167,
+                168,
+                169,
+                170,
+                171,
+                172,
+                173,
+                174,
+                175,
+                176,
+                177,
+                178,
+                179,
+                180,
+                181,
+                182,
+                183,
+                184,
+                185,
+                186,
+                187,
+                188,
+                189,
+                190,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                197,
+                198,
+                199,
+                200,
+                201,
+                202,
+                203,
+                204,
+                205,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216,
+                217,
+                218,
+                219,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                226,
+                227,
+                228,
+                229,
+                230,
+                231,
+                232,
+                233,
+                234,
+                235,
+                236,
+                237,
+                238,
+                239,
+                240,
+                241,
+                242,
+                243,
+                244,
+                245,
+                246,
+                247,
+                248,
+                249,
+                250,
+                251,
+                252,
+                253,
+                254,
+                255,
+                256,
+                257,
+                258,
+                259,
+                260,
+                261,
+                262,
+                263,
+                264,
+                265,
+                266,
+                267,
+                268,
+                269,
+                270,
+                271,
+                272,
+                273,
+                274,
+                275,
+                276,
+                277,
+                278,
+                279,
+                280,
+                281,
+                282,
+                283,
+                284,
+                285,
+                286,
+                287,
+                288,
+                289,
+                290,
+                291,
+                292,
+                293,
+                294,
+                295,
+                296,
+                297,
+                298,
+                299,
+                300,
+                301,
+                302,
+                303,
+                304,
+                305,
+                306,
+                307,
+                308,
+                309,
+                310,
+                311,
+                312,
+                313,
+                314,
+                315,
+                316,
+                317,
+                318,
+                319,
+                320,
+                321,
+                322,
+                323,
+                324,
+                325,
+                326,
+                327,
+                328,
+                329,
+                330,
+                331,
+                332,
+                333,
+                334,
+                335,
+                336,
+                337,
+                338,
+                339,
+                340,
+                341,
+                342,
+                343,
+                344,
+                345,
+                346,
+                347,
+                348,
+                349,
+                350,
+                351,
+                352,
+                353,
+                354,
+                355,
+                356,
+                357,
+                358,
+                359,
+                360,
+                361,
+                362,
+                363,
+                364,
+                365,
+                366,
+                367,
+                368,
+                369,
+                370,
+                371,
+                372,
+                373,
+                374,
+                375,
+                376,
+                377,
+                378,
+                379,
+                380,
+                381,
+                382,
+                383,
+                384,
+                385,
+                386,
+                387,
+                388,
+                389,
+                390,
+                391,
+                392,
+                393,
+                394,
+                395,
+                396,
+                397,
+                398,
+                399,
+                400,
+                401,
+                402,
+                403,
+                404,
+                405,
+                406,
+                407,
+                408,
+                409,
+                410,
+                411,
+                412,
+                413,
+                414,
+                415,
+                416,
+                417,
+                418,
+                419,
+                420,
+                421,
+                422,
+                423,
+                424,
+                425,
+                426,
+                427,
+                428,
+                429,
+                430,
+                431,
+                432,
+                433,
+                434,
+                435,
+                436,
+                437,
+                438,
+                439,
+                440,
+                441,
+                442,
+                443,
+                444,
+                445,
+                446,
+                447,
+                448,
+                449,
+                450,
+                451,
+                452,
+                453,
+                454,
+                455,
+                456,
+                457,
+                458,
+                459,
+                460,
+                461,
+                462,
+                463,
+                464,
+                465,
+                466,
+                467,
+                468,
+                469,
+                470,
+                471,
+                472,
+                473,
+                474,
+                475,
+                476,
+                477,
+                478,
+                479,
+                480,
+                481,
+                482,
+                483,
+                484,
+                485,
+                486,
+                487,
+                488,
+                489,
+                490,
+                491,
+                492,
+                493,
+                494,
+                495,
+                496,
+                497,
+                498,
+                499,
+                500,
+                501,
+                502,
+                503,
+                504,
+                505,
+                506,
+                507,
+                508,
+                509,
+                510,
+                511,
+                512,
+                513,
+                514,
+                515,
+                516,
+                517,
+                518,
+                519,
+                520,
+                521,
+                522,
+                523,
+                524,
+                525,
+                526,
+                527,
+                528,
+                529,
+                530,
+                531,
+                532,
+                533,
+                534,
+                535,
+                536,
+                537,
+                538,
+                539,
+                540,
+                541,
+                542,
+                543,
+                544,
+                545,
+                546,
+                547,
+                548,
+                549,
+                550,
+                551,
+                552,
+                553,
+                554,
+                555,
+                556,
+                557,
+                558,
+                559,
+                560,
+                561,
+                562,
+                563,
+                564,
+                565,
+                566,
+                567,
+                568,
+                569,
+                570,
+                571,
+                572,
+                573,
+                574,
+                575,
+                576,
+                577,
+                578,
+                579,
+                580,
+                581,
+                582,
+                583,
+                584,
+                585,
+                586,
+                587,
+                588,
+                589,
+                590,
+                591,
+                592,
+                593,
+                594,
+                595,
+                596,
+                597,
+                598,
+                599,
+                600,
+                601,
+                602,
+                603,
+                604,
+                605,
+                606,
+                607,
+                608,
+                609,
+                610,
+                611,
+                612,
+                613,
+                614,
+                615,
+                616,
+                617,
+                618,
+                619,
+                620,
+                621,
+                622,
+                623,
+                624,
+                625,
+                626,
+                627,
+                628,
+                629,
+                630,
+                631,
+                632,
+                633,
+                634,
+                635,
+                636,
+                637,
+                638,
+                639,
+                640,
+                641,
+                642,
+                643,
+                644,
+                645,
+                646,
+                647,
+                648,
+                649,
+                650,
+                651,
+                652,
+                653,
+                654,
+                655,
+                656,
+                657,
+                658,
+                659,
+                660,
+                661,
+                662,
+                663,
+                664,
+                665,
+                666,
+                667,
+                668,
+                669,
+                670,
+                671,
+                672,
+                673,
+                674,
+                675,
+                676,
+                677,
+                678,
+                679,
+                680,
+                681,
+                682,
+                683,
+                684,
+                685,
+                686,
+                687,
+                688,
+                689,
+                690,
+                691,
+                692,
+                693,
+                694,
+                695,
+                696,
+                697,
+                698,
+                699,
+                700,
+                701,
+                702,
+                703,
+                704,
+                705,
+                706,
+                707,
+                708,
+                709,
+                710,
+                711,
+                712,
+                713,
+                714,
+                715,
+                716,
+                717,
+                718,
+                719,
+                720,
+                721,
+                722,
+                723,
+                724,
+                725,
+                726,
+                727,
+                728,
+                729,
+                730,
+                731,
+                732,
+                733,
+                734,
+                735,
+                736,
+                737,
+                738,
+                739,
+                740,
+                741,
+                742,
+                743,
+                744,
+                745,
+                746,
+                747,
+                748,
+                749,
+                750,
+                751,
+                752,
+                753,
+                754,
+                755,
+                756,
+                757,
+                758,
+                759,
+                760,
+                761,
+                762,
+                763,
+                764,
+                765,
+                766,
+                767,
+                768,
+                769,
+                770,
+                771,
+                772,
+                773,
+                774,
+                775,
+                776,
+                777,
+                778,
+                779,
+                780,
+                781,
+                782,
+                783,
+                784,
+                785,
+                786,
+                787,
+                788,
+                789,
+                790,
+                791,
+                792,
+                793,
+                794,
+                795,
+                796,
+                797,
+                798,
+                799,
+                800,
+                801,
+                802,
+                803,
+                804,
+                805,
+                806,
+                807,
+                808,
+                809,
+                810,
+                811,
+                812,
+                813,
+                814,
+                815,
+                816,
+                817,
+                818,
+                819,
+                820,
+                821,
+                822,
+                823,
+                824,
+                825,
+                826,
+                827,
+                828,
+                829,
+                830,
+                831,
+                832,
+                833,
+                834,
+                835,
+                836,
+                837,
+                838,
+                839,
+                840,
+                841,
+                842,
+                843,
+                844,
+                845,
+                846,
+                847,
+                848,
+                849,
+                850,
+                851,
+                852,
+                853,
+                854,
+                855,
+                856,
+                857,
+                858,
+                859,
+                860,
+                861,
+                862,
+                863,
+                864,
+                865,
+                866,
+                867,
+                868,
+                869,
+                870,
+                871,
+                872,
+                873,
+                874,
+                875,
+                876,
+                877,
+                878,
+                879,
+                880,
+                881,
+                882,
+                883,
+                884,
+                885,
+                886,
+                887,
+                888,
+                889,
+                890,
+                891,
+                892,
+                893,
+                894,
+                895,
+                896,
+                897,
+                898,
+                899,
+                900,
+                901,
+                902,
+                903,
+                904,
+                905,
+                906,
+                907,
+                908,
+                909,
+                910,
+                911,
+                912,
+                913,
+                914,
+                915,
+                916,
+                917,
+                918,
+                919,
+                920,
+                921,
+                922,
+                923,
+                924,
+                925,
+                926,
+                927,
+                928,
+                929,
+                930,
+                931,
+                932,
+                933,
+                934,
+                935,
+                936,
+                937,
+                938,
+                939,
+                940,
+                941,
+                942,
+                943,
+                944,
+                945,
+                946,
+                947,
+                948,
+                949,
+                950,
+                951,
+                952,
+                953,
+                954,
+                955,
+                956,
+                957,
+                958,
+                959,
+                960,
+                961,
+                962,
+                963,
+                964,
+                965,
+                966,
+                967,
+                968,
+                969,
+                970,
+                971,
+                972,
+                973,
+                974,
+                975,
+                976,
+                977,
+                978,
+                979,
+                980,
+                981,
+                982,
+                983,
+                984,
+                985,
+                986,
+                987,
+                988,
+                989,
+                990,
+                991,
+                992,
+                993,
+                994,
+                995,
+                996,
+                997,
+                998,
+                999,
+                1000
+              ]
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "bases[0].when.in"
+    },
+    {
+      "name": "a list of 1000 entries is accepted",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "A",
+              "in": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114,
+                115,
+                116,
+                117,
+                118,
+                119,
+                120,
+                121,
+                122,
+                123,
+                124,
+                125,
+                126,
+                127,
+                128,
+                129,
+                130,
+                131,
+                132,
+                133,
+                134,
+                135,
+                136,
+                137,
+                138,
+                139,
+                140,
+                141,
+                142,
+                143,
+                144,
+                145,
+                146,
+                147,
+                148,
+                149,
+                150,
+                151,
+                152,
+                153,
+                154,
+                155,
+                156,
+                157,
+                158,
+                159,
+                160,
+                161,
+                162,
+                163,
+                164,
+                165,
+                166,
+                167,
+                168,
+                169,
+                170,
+                171,
+                172,
+                173,
+                174,
+                175,
+                176,
+                177,
+                178,
+                179,
+                180,
+                181,
+                182,
+                183,
+                184,
+                185,
+                186,
+                187,
+                188,
+                189,
+                190,
+                191,
+                192,
+                193,
+                194,
+                195,
+                196,
+                197,
+                198,
+                199,
+                200,
+                201,
+                202,
+                203,
+                204,
+                205,
+                206,
+                207,
+                208,
+                209,
+                210,
+                211,
+                212,
+                213,
+                214,
+                215,
+                216,
+                217,
+                218,
+                219,
+                220,
+                221,
+                222,
+                223,
+                224,
+                225,
+                226,
+                227,
+                228,
+                229,
+                230,
+                231,
+                232,
+                233,
+                234,
+                235,
+                236,
+                237,
+                238,
+                239,
+                240,
+                241,
+                242,
+                243,
+                244,
+                245,
+                246,
+                247,
+                248,
+                249,
+                250,
+                251,
+                252,
+                253,
+                254,
+                255,
+                256,
+                257,
+                258,
+                259,
+                260,
+                261,
+                262,
+                263,
+                264,
+                265,
+                266,
+                267,
+                268,
+                269,
+                270,
+                271,
+                272,
+                273,
+                274,
+                275,
+                276,
+                277,
+                278,
+                279,
+                280,
+                281,
+                282,
+                283,
+                284,
+                285,
+                286,
+                287,
+                288,
+                289,
+                290,
+                291,
+                292,
+                293,
+                294,
+                295,
+                296,
+                297,
+                298,
+                299,
+                300,
+                301,
+                302,
+                303,
+                304,
+                305,
+                306,
+                307,
+                308,
+                309,
+                310,
+                311,
+                312,
+                313,
+                314,
+                315,
+                316,
+                317,
+                318,
+                319,
+                320,
+                321,
+                322,
+                323,
+                324,
+                325,
+                326,
+                327,
+                328,
+                329,
+                330,
+                331,
+                332,
+                333,
+                334,
+                335,
+                336,
+                337,
+                338,
+                339,
+                340,
+                341,
+                342,
+                343,
+                344,
+                345,
+                346,
+                347,
+                348,
+                349,
+                350,
+                351,
+                352,
+                353,
+                354,
+                355,
+                356,
+                357,
+                358,
+                359,
+                360,
+                361,
+                362,
+                363,
+                364,
+                365,
+                366,
+                367,
+                368,
+                369,
+                370,
+                371,
+                372,
+                373,
+                374,
+                375,
+                376,
+                377,
+                378,
+                379,
+                380,
+                381,
+                382,
+                383,
+                384,
+                385,
+                386,
+                387,
+                388,
+                389,
+                390,
+                391,
+                392,
+                393,
+                394,
+                395,
+                396,
+                397,
+                398,
+                399,
+                400,
+                401,
+                402,
+                403,
+                404,
+                405,
+                406,
+                407,
+                408,
+                409,
+                410,
+                411,
+                412,
+                413,
+                414,
+                415,
+                416,
+                417,
+                418,
+                419,
+                420,
+                421,
+                422,
+                423,
+                424,
+                425,
+                426,
+                427,
+                428,
+                429,
+                430,
+                431,
+                432,
+                433,
+                434,
+                435,
+                436,
+                437,
+                438,
+                439,
+                440,
+                441,
+                442,
+                443,
+                444,
+                445,
+                446,
+                447,
+                448,
+                449,
+                450,
+                451,
+                452,
+                453,
+                454,
+                455,
+                456,
+                457,
+                458,
+                459,
+                460,
+                461,
+                462,
+                463,
+                464,
+                465,
+                466,
+                467,
+                468,
+                469,
+                470,
+                471,
+                472,
+                473,
+                474,
+                475,
+                476,
+                477,
+                478,
+                479,
+                480,
+                481,
+                482,
+                483,
+                484,
+                485,
+                486,
+                487,
+                488,
+                489,
+                490,
+                491,
+                492,
+                493,
+                494,
+                495,
+                496,
+                497,
+                498,
+                499,
+                500,
+                501,
+                502,
+                503,
+                504,
+                505,
+                506,
+                507,
+                508,
+                509,
+                510,
+                511,
+                512,
+                513,
+                514,
+                515,
+                516,
+                517,
+                518,
+                519,
+                520,
+                521,
+                522,
+                523,
+                524,
+                525,
+                526,
+                527,
+                528,
+                529,
+                530,
+                531,
+                532,
+                533,
+                534,
+                535,
+                536,
+                537,
+                538,
+                539,
+                540,
+                541,
+                542,
+                543,
+                544,
+                545,
+                546,
+                547,
+                548,
+                549,
+                550,
+                551,
+                552,
+                553,
+                554,
+                555,
+                556,
+                557,
+                558,
+                559,
+                560,
+                561,
+                562,
+                563,
+                564,
+                565,
+                566,
+                567,
+                568,
+                569,
+                570,
+                571,
+                572,
+                573,
+                574,
+                575,
+                576,
+                577,
+                578,
+                579,
+                580,
+                581,
+                582,
+                583,
+                584,
+                585,
+                586,
+                587,
+                588,
+                589,
+                590,
+                591,
+                592,
+                593,
+                594,
+                595,
+                596,
+                597,
+                598,
+                599,
+                600,
+                601,
+                602,
+                603,
+                604,
+                605,
+                606,
+                607,
+                608,
+                609,
+                610,
+                611,
+                612,
+                613,
+                614,
+                615,
+                616,
+                617,
+                618,
+                619,
+                620,
+                621,
+                622,
+                623,
+                624,
+                625,
+                626,
+                627,
+                628,
+                629,
+                630,
+                631,
+                632,
+                633,
+                634,
+                635,
+                636,
+                637,
+                638,
+                639,
+                640,
+                641,
+                642,
+                643,
+                644,
+                645,
+                646,
+                647,
+                648,
+                649,
+                650,
+                651,
+                652,
+                653,
+                654,
+                655,
+                656,
+                657,
+                658,
+                659,
+                660,
+                661,
+                662,
+                663,
+                664,
+                665,
+                666,
+                667,
+                668,
+                669,
+                670,
+                671,
+                672,
+                673,
+                674,
+                675,
+                676,
+                677,
+                678,
+                679,
+                680,
+                681,
+                682,
+                683,
+                684,
+                685,
+                686,
+                687,
+                688,
+                689,
+                690,
+                691,
+                692,
+                693,
+                694,
+                695,
+                696,
+                697,
+                698,
+                699,
+                700,
+                701,
+                702,
+                703,
+                704,
+                705,
+                706,
+                707,
+                708,
+                709,
+                710,
+                711,
+                712,
+                713,
+                714,
+                715,
+                716,
+                717,
+                718,
+                719,
+                720,
+                721,
+                722,
+                723,
+                724,
+                725,
+                726,
+                727,
+                728,
+                729,
+                730,
+                731,
+                732,
+                733,
+                734,
+                735,
+                736,
+                737,
+                738,
+                739,
+                740,
+                741,
+                742,
+                743,
+                744,
+                745,
+                746,
+                747,
+                748,
+                749,
+                750,
+                751,
+                752,
+                753,
+                754,
+                755,
+                756,
+                757,
+                758,
+                759,
+                760,
+                761,
+                762,
+                763,
+                764,
+                765,
+                766,
+                767,
+                768,
+                769,
+                770,
+                771,
+                772,
+                773,
+                774,
+                775,
+                776,
+                777,
+                778,
+                779,
+                780,
+                781,
+                782,
+                783,
+                784,
+                785,
+                786,
+                787,
+                788,
+                789,
+                790,
+                791,
+                792,
+                793,
+                794,
+                795,
+                796,
+                797,
+                798,
+                799,
+                800,
+                801,
+                802,
+                803,
+                804,
+                805,
+                806,
+                807,
+                808,
+                809,
+                810,
+                811,
+                812,
+                813,
+                814,
+                815,
+                816,
+                817,
+                818,
+                819,
+                820,
+                821,
+                822,
+                823,
+                824,
+                825,
+                826,
+                827,
+                828,
+                829,
+                830,
+                831,
+                832,
+                833,
+                834,
+                835,
+                836,
+                837,
+                838,
+                839,
+                840,
+                841,
+                842,
+                843,
+                844,
+                845,
+                846,
+                847,
+                848,
+                849,
+                850,
+                851,
+                852,
+                853,
+                854,
+                855,
+                856,
+                857,
+                858,
+                859,
+                860,
+                861,
+                862,
+                863,
+                864,
+                865,
+                866,
+                867,
+                868,
+                869,
+                870,
+                871,
+                872,
+                873,
+                874,
+                875,
+                876,
+                877,
+                878,
+                879,
+                880,
+                881,
+                882,
+                883,
+                884,
+                885,
+                886,
+                887,
+                888,
+                889,
+                890,
+                891,
+                892,
+                893,
+                894,
+                895,
+                896,
+                897,
+                898,
+                899,
+                900,
+                901,
+                902,
+                903,
+                904,
+                905,
+                906,
+                907,
+                908,
+                909,
+                910,
+                911,
+                912,
+                913,
+                914,
+                915,
+                916,
+                917,
+                918,
+                919,
+                920,
+                921,
+                922,
+                923,
+                924,
+                925,
+                926,
+                927,
+                928,
+                929,
+                930,
+                931,
+                932,
+                933,
+                934,
+                935,
+                936,
+                937,
+                938,
+                939,
+                940,
+                941,
+                942,
+                943,
+                944,
+                945,
+                946,
+                947,
+                948,
+                949,
+                950,
+                951,
+                952,
+                953,
+                954,
+                955,
+                956,
+                957,
+                958,
+                959,
+                960,
+                961,
+                962,
+                963,
+                964,
+                965,
+                966,
+                967,
+                968,
+                969,
+                970,
+                971,
+                972,
+                973,
+                974,
+                975,
+                976,
+                977,
+                978,
+                979,
+                980,
+                981,
+                982,
+                983,
+                984,
+                985,
+                986,
+                987,
+                988,
+                989,
+                990,
+                991,
+                992,
+                993,
+                994,
+                995,
+                996,
+                997,
+                998,
+                999
+              ]
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "a condition nested 8 levels is accepted",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "all": [
+                {
+                  "all": [
+                    {
+                      "all": [
+                        {
+                          "all": [
+                            {
+                              "all": [
+                                {
+                                  "all": [
+                                    {
+                                      "all": [
+                                        {
+                                          "all": [
+                                            {
+                                              "field": "A",
+                                              "equals": 1
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": true
+    },
+    {
+      "name": "a condition nested 9 levels is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "all": [
+                {
+                  "all": [
+                    {
+                      "all": [
+                        {
+                          "all": [
+                            {
+                              "all": [
+                                {
+                                  "all": [
+                                    {
+                                      "all": [
+                                        {
+                                          "all": [
+                                            {
+                                              "all": [
+                                                {
+                                                  "field": "A",
+                                                  "equals": 1
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "nested more than 8 levels"
+    },
+    {
+      "name": "an empty all is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "all": []
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "bases[0].when.all"
+    },
+    {
+      "name": "an empty any is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "any": []
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "sections[1].showWhen.any"
+    },
+    {
+      "name": "an empty in is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "A",
+                "in": []
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "placeholder.set[0].when.in"
+    },
+    {
+      "name": "a condition with two operators is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "A",
+              "equals": 1,
+              "in": [
+                1
+              ]
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "more than one operator"
+    },
+    {
+      "name": "a condition with no operator is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "A",
+              "greaterThan": 1
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "is not a condition"
+    },
+    {
+      "name": "a case name that is a path is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "../logic",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "defaultCase"
+    },
+    {
+      "name": "a case name of 101 characters is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "bases[0].case"
+    },
+    {
+      "name": "a null sample is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": null
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[3].sample"
+    },
+    {
+      "name": "an object sample is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": {
+              "v": 1
+            }
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[3].sample"
+    },
+    {
+      "name": "an unknown control is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "slider",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[0].control"
+    },
+    {
+      "name": "an unknown section is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "nope",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "unknown section"
+    },
+    {
+      "name": "an unknown group is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "nope"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "unknown group"
+    },
+    {
+      "name": "a group member that is not a number is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ],
+            "group": "alloc"
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "not a number input"
+    },
+    {
+      "name": "a duplicate input is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "listed twice"
+    },
+    {
+      "name": "a duplicate section is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          },
+          {
+            "id": "product",
+            "label": "Product and pages"
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "listed twice"
+    },
+    {
+      "name": "no sections is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [],
+        "inputs": [],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "sections"
+    },
+    {
+      "name": "a set rule without value is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate"
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "has no value"
+    },
+    {
+      "name": "a step of 0 is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 0,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "Seg": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "inputs[1].step"
+    },
+    {
+      "name": "an empty match key is refused",
+      "file": {
+        "reviewVersion": 1,
+        "document": "illustration",
+        "operation": "illustrate",
+        "sections": [
+          {
+            "id": "product",
+            "label": "Product and pages"
+          },
+          {
+            "id": "glwb",
+            "label": "GLWB rider",
+            "showWhen": {
+              "field": "ProductCode",
+              "equals": "FIA GLWB"
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "field": "ProductCode",
+            "section": "product",
+            "control": "select",
+            "options": [
+              {
+                "value": "FIA GLWB",
+                "label": "GLWB"
+              }
+            ]
+          },
+          {
+            "field": "AllocFixed",
+            "section": "product",
+            "control": "number",
+            "step": 5,
+            "unit": "%",
+            "group": "alloc"
+          },
+          {
+            "field": "AllocIndex",
+            "section": "product",
+            "control": "number",
+            "group": "alloc"
+          },
+          {
+            "field": "GLWB_StartYear",
+            "section": "glwb",
+            "control": "number",
+            "sample": 5
+          }
+        ],
+        "groups": [
+          {
+            "id": "alloc",
+            "label": "Allocations",
+            "rule": {
+              "kind": "sum",
+              "equals": 100
+            }
+          }
+        ],
+        "bases": [
+          {
+            "when": {
+              "field": "ProductCode",
+              "equals": "FIA Accum"
+            },
+            "case": "base"
+          }
+        ],
+        "defaultCase": "glwb",
+        "placeholder": {
+          "keepColumns": {
+            "Ledger": [
+              "End of Year"
+            ]
+          },
+          "set": [
+            {
+              "when": {
+                "field": "ProductCode",
+                "equals": "FIA GLWB"
+              },
+              "run": "current",
+              "output": "Rates",
+              "match": {
+                "": "A"
+              },
+              "column": "Rate",
+              "value": 0.1
+            }
+          ]
+        }
+      },
+      "accept": false,
+      "errorIncludes": "placeholder.set[0].match key"
+    }
+  ]
+}

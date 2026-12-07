@@ -1,0 +1,80 @@
+{
+  "modelVersion": "1.0",
+  "productName": "Sample Index Annuity",
+  "preparedOn": "2026-11-18",
+  "premium": {
+    "value": 250000,
+    "display": "$250,000",
+    "source": {
+      "kind": "request",
+      "ref": "Premium"
+    }
+  },
+  "rate": {
+    "value": 0.0375,
+    "display": "3.75%",
+    "source": {
+      "kind": "output",
+      "ref": "rates:Rates[0].Rate"
+    }
+  },
+  "rows": [
+    {
+      "year": {
+        "value": 1,
+        "display": "1",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[0].Year"
+        }
+      },
+      "current": {
+        "value": 259375.5,
+        "display": "$259,376",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[0].Value"
+        }
+      },
+      "guaranteed": {
+        "value": 252500,
+        "display": "$252,500",
+        "source": {
+          "kind": "output",
+          "ref": "guaranteed:Ledger[0].Value"
+        }
+      }
+    },
+    {
+      "year": {
+        "value": 2,
+        "display": "2",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[1].Year"
+        }
+      },
+      "current": {
+        "value": 269102.08,
+        "display": "$269,102",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[1].Value"
+        }
+      },
+      "guaranteed": {
+        "value": 255025,
+        "display": "$255,025",
+        "source": {
+          "kind": "output",
+          "ref": "guaranteed:Ledger[1].Value"
+        }
+      }
+    }
+  ],
+  "workbookVersions": {
+    "current": "0.1.0",
+    "guaranteed": "0.1.0",
+    "rates": "0.2.0"
+  }
+}

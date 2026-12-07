@@ -1,0 +1,91 @@
+# Publishes @illustrata/illustrations-kit to npm when a version tag (v1.2.3)
+# is pushed, if its commit is on main. Client repositories call the reusable
+# workflows at the same tag. The check is for honest mistakes: a tag runs the
+# workflow file of its own commit, so what protects tags is the ruleset on
+# v* (README.md, "First-time set-up").
+#
+# Uses npm trusted publishing (OIDC): no npm token is stored. On npmjs.com
+# the package's trusted publisher is this repository, workflow file
+# npm-publish.yml, environment npm. Provenance is attached automatically
+# because the repository is public. Trusted publishing needs npm 11.5.1 or
+# later and Node 22.14 or later on a GitHub-hosted runner.
+name: Publish the kit to npm
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The full history, to compare the tag with main.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Stop unless the tag's commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "$GITHUB_REF_NAME is at $(git rev-parse HEAD), which is not on main. Not publishing." >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install Typst 0.15.1
+        run: bash scripts/install-typst.sh
+      - run: npm ci --ignore-scripts
+      - run: npm run ci
+      - name: Tag matches package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "Tag $TAG does not match package.json $VERSION" >&2
+            exit 1
+          fi
+
+  publish:
+    name: Publish
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - run: npm install --global --ignore-scripts npm@11.6.2
+      # A version already on npm (0.1.0 is published by hand, to create the
+      # package) is skipped, so pushing its tag is harmless.
+      - name: Skip if this version is already published
+        id: existing
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "@illustrata/illustrations-kit@$VERSION" version >/dev/null 2>&1; then
+            echo "@illustrata/illustrations-kit@$VERSION is already on npm; nothing to publish."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.existing.outputs.published != 'true'
+        run: npm ci --ignore-scripts
+      - if: steps.existing.outputs.published != 'true'
+        run: npm run build
+      - if: steps.existing.outputs.published != 'true'
+        run: npm publish --access public --ignore-scripts

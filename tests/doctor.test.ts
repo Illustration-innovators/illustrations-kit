@@ -1,0 +1,267 @@
+/* The repository commands: sync (src/sync.ts), copy-typst, template-guard
+   and doctor (src/doctor.ts), on a complete made-up client repository. The
+   online checks run against canned answers; nothing here asks GitHub or
+   npm. Needs Typst 0.15.1. */
+
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { copyReviewTyp, reviewTypState } from "../src/copy-typst.ts";
+import { doctorChecks, githubRepositoryOf, olderVersion, onlineChecks, PUBLISH_VARIABLES, type Run } from "../src/doctor.ts";
+import { CLIENT_CI_WORKFLOW, KIT_NAME, KIT_VERSION, PUBLISH_WORKFLOW } from "../src/package.ts";
+import { SHARED_END, SHARED_START, syncRepository } from "../src/sync.ts";
+import { isTemplate, templateGuardProblems } from "../src/template-guard.ts";
+import { illustrations, kitRoot, projectCopy, SOURCE_REPOSITORY } from "./helpers.ts";
+import { runsRoot, sampleKey, sampleRoot } from "./sample-product.ts";
+
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+/** A client repository that passes every check. */
+function clientRepository(version = KIT_VERSION): string {
+  const root = projectCopy(sampleRoot);
+  dirs.push(root);
+  const write = (path: string, text: string) => {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  write("package.json", JSON.stringify({ type: "module", illustrata: { sourceRepository: SOURCE_REPOSITORY }, scripts: { typecheck: "tsc", test: "vitest run" }, devDependencies: { [KIT_NAME]: KIT_VERSION } }));
+  write("package-lock.json", "{}");
+  write(".nvmrc", "22\n");
+  write(".gitignore", "node_modules/\ndist/\n.env\n.env.*\n");
+  cpSync(join(kitRoot, ".gitattributes"), join(root, ".gitattributes"));
+  write("AGENTS.md", "# Client rules\n\nKeep $& and $1 as they are.\n");
+  write("products/sample-document/tests/design.test.ts", 'await designCaseSuite(repoRoot, "sample-document", { print: [] });\n');
+  write(".github/workflows/ci.yml", `on:\n  pull_request:\n  push:\n    branches:\n      - main\npermissions: {}\njobs:\n  ci:\n    uses: ${CLIENT_CI_WORKFLOW}@v${version}\n    permissions:\n      contents: read\n`);
+  write(
+    ".github/workflows/release.yml",
+    `# The kit's workflow.\non:\n  push:\n    branches:\n      - main\n  workflow_dispatch:\npermissions: {}\njobs:\n  release:\n    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'\n    uses: ${PUBLISH_WORKFLOW}@v${version}\n    permissions:\n      contents: read\n      id-token: write\n    with:\n      role-arn: \${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}\n      aws-region: \${{ vars.DEFINITION_AWS_REGION }}\n      bucket: \${{ vars.DEFINITION_BUCKET }}\n`,
+  );
+  syncRepository(root, true);
+  return root;
+}
+
+const missing = async (root: string, template = false) => (await doctorChecks(root, { template })).filter((r) => r.status === "missing").map((r) => r.message);
+const edit = (root: string, path: string, change: (text: string) => string) => writeFileSync(join(root, path), change(readFileSync(join(root, path), "utf8")));
+const editPackage = (root: string, change: (pkg: any) => void) =>
+  edit(root, "package.json", (text) => {
+    const pkg = JSON.parse(text);
+    change(pkg);
+    return JSON.stringify(pkg);
+  });
+
+describe("sync", () => {
+  it("--strict finds another tag and a missing or changed shared section, and changes nothing", () => {
+    const root = clientRepository();
+    expect(syncRepository(root, false)).toStrictEqual({ problems: [], changes: [] });
+    edit(root, ".github/workflows/ci.yml", (t) => t.replace(`@v${KIT_VERSION}`, "@v0.0.1"));
+    edit(root, "AGENTS.md", (t) => t.replace(SHARED_END, `An edit.\n${SHARED_END}`));
+    const before = readFileSync(join(root, "AGENTS.md"), "utf8");
+    expect(syncRepository(root, false)).toStrictEqual({
+      problems: [`.github/workflows/ci.yml: client-ci.yml is at @v0.0.1, the installed kit is ${KIT_VERSION} (@v${KIT_VERSION})`, `AGENTS.md's shared section is not the one of kit ${KIT_VERSION}`],
+      changes: [],
+    });
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(before);
+    expect(illustrations(root, ["sync", "--strict"]).status).toBe(1);
+  });
+
+  it("rewrites both, keeps everything else, and then has nothing to do", () => {
+    const root = clientRepository("0.0.1");
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+    expect(agents.startsWith("# Client rules\n\nKeep $& and $1 as they are.\n\n<!-- illustrations-kit:shared:start -->\n")).toBe(true);
+    expect(agents).toContain(readFileSync(join(kitRoot, "docs", "AGENTS_SHARED.md"), "utf8").trim());
+    expect(readFileSync(join(root, ".github/workflows/release.yml"), "utf8")).toContain(`# The kit's workflow.\non:`);
+    expect(readFileSync(join(root, ".github/workflows/release.yml"), "utf8")).toContain(`${PUBLISH_WORKFLOW}@v${KIT_VERSION}\n`);
+    edit(root, "AGENTS.md", (t) => `${t.replace(SHARED_END, `An edit.\n${SHARED_END}`)}\nAfter.\n`);
+    expect(illustrations(root, ["sync"]).stdout).toMatch(/AGENTS\.md: updated the kit's shared section\nIn step with/);
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(`${agents}\nAfter.\n`);
+    expect(syncRepository(root, true)).toStrictEqual({ problems: [], changes: [] });
+  });
+
+  it("refuses an AGENTS.md that is missing, or whose markers are not a pair", () => {
+    const root = clientRepository();
+    edit(root, "AGENTS.md", (t) => t.replace(SHARED_END, ""));
+    expect(syncRepository(root, true).problems).toStrictEqual([`AGENTS.md must have ${SHARED_START} and ${SHARED_END} once each, in that order`]);
+    rmSync(join(root, "AGENTS.md"));
+    expect(syncRepository(root, true).problems[0]).toMatch(/^AGENTS\.md does not exist/);
+  });
+});
+
+describe("copy-typst", () => {
+  it("writes the installed kit's review.typ into the reviewed document, and says when it is there", async () => {
+    const root = clientRepository();
+    const lib = join(root, "products", sampleKey, "documents", "illustration", "lib", "review.typ");
+    expect(await copyReviewTyp(root, sampleKey)).toMatch(/is already the kit's$/);
+    writeFileSync(lib, "// older\n");
+    expect(await missing(root)).toStrictEqual([`products/${sampleKey}/documents/illustration/lib/review.typ is not the installed kit's; run npx illustrations copy-typst ${sampleKey}`]);
+    expect(illustrations(root, ["copy-typst"]).stdout).toBe(`products/${sampleKey}/documents/illustration/lib/review.typ replaced. The product's release ID changes.\n`);
+    expect(readFileSync(lib).equals(readFileSync(join(kitRoot, "typst", "review.typ")))).toBe(true);
+    rmSync(join(lib, ".."), { recursive: true });
+    expect(reviewTypState(join(lib, "..", ".."))).toBe("missing");
+    expect(await copyReviewTyp(root, sampleKey, "illustration")).toMatch(/ written\./);
+  });
+});
+
+describe("template-guard", () => {
+  it("fails while a product has the client key example, except in the template itself", () => {
+    expect(templateGuardProblems([{ productKey: "a", clientKey: "example" }, { productKey: "b", clientKey: "acme" }])).toStrictEqual([
+      'products/a still has the template\'s client key "example": run the template\'s set-up (npm run init), or set the client\'s own key',
+    ]);
+    expect([isTemplate(["--template"], {}), isTemplate([], { ILLUSTRATA_IS_TEMPLATE: "true" }), isTemplate([], { ILLUSTRATA_IS_TEMPLATE: "false" })]).toStrictEqual([true, true, false]);
+    const root = clientRepository();
+    expect(illustrations(root, ["template-guard"]).status).toBe(0);
+    edit(root, `products/${sampleKey}/version.ts`, (t) => t.replace('"sample-carrier"', '"example"'));
+    expect(illustrations(root, ["template-guard"]).stderr).toMatch(/products\/sample-document still has the template's client key "example"/);
+    expect(illustrations(root, ["template-guard", "--template"]).status).toBe(0);
+    expect(illustrations(root, ["doctor"]).status).toBe(1);
+    expect(illustrations(root, ["doctor", "--template"]).status).toBe(0);
+  });
+});
+
+describe("doctor, offline", () => {
+  it("passes a complete repository, from the command line too", async () => {
+    const root = clientRepository();
+    expect(await missing(root)).toStrictEqual([]);
+    const { status, stdout } = illustrations(root, ["doctor"]);
+    expect(status).toBe(0);
+    expect(stdout).toMatch(/^OK\n/);
+    expect(stdout).not.toMatch(/Missing/);
+  });
+
+  it.each<[string, (root: string) => void, RegExp]>([
+    ["a range instead of an exact kit version", (r) => editPackage(r, (p) => (p.devDependencies[KIT_NAME] = "^0.1.0")), /at "\^0\.1\.0"; pin an exact version/],
+    ["another kit version than the one installed", (r) => editPackage(r, (p) => (p.devDependencies[KIT_NAME] = "99.0.0")), /pins .* 99\.0\.0, but .* is installed; run npm ci/],
+    ["no kit", (r) => editPackage(r, (p) => delete p.devDependencies), /does not list @illustrata\/illustrations-kit/],
+    ["no module type", (r) => editPackage(r, (p) => delete p.type), /needs "type": "module"/],
+    ["no typecheck script", (r) => editPackage(r, (p) => delete p.scripts.typecheck), /needs a "typecheck" script/],
+    ["a malformed source repository", (r) => editPackage(r, (p) => (p.illustrata.sourceRepository = "x")), /package\.json needs "illustrata"/],
+    ["no LF rule", (r) => edit(r, ".gitattributes", (t) => t.replace("* text=auto eol=lf\n", "")), /^\.gitattributes needs the line "\* text=auto eol=lf"/],
+    [".env not ignored", (r) => edit(r, ".gitignore", (t) => t.replace(".env\n", "")), /^\.gitignore needs the line "\.env"/],
+    ["no .nvmrc", (r) => rmSync(join(r, ".nvmrc")), /^\.nvmrc must name Node 22 or later/],
+    ["no lockfile", (r) => rmSync(join(r, "package-lock.json")), /^package-lock\.json does not exist/],
+    ["a workflow off its rules", (r) => edit(r, ".github/workflows/ci.yml", (t) => t.replace("contents: read", "contents: write")), /^\.github\/workflows\/ci\.yml:\d+: the job that calls client-ci\.yml must have permissions exactly \{"contents":"read"\}$/],
+    ["a reviewed product without the design suite", (r) => rmSync(join(r, "products", sampleKey, "tests"), { recursive: true }), /has review\.ts, so its tests\/design\.test\.ts must call await designCaseSuite/],
+    ["the design suite commented out", (r) => edit(r, `products/${sampleKey}/tests/design.test.ts`, (t) => `// ${t}`), /must call await designCaseSuite/],
+    ["an invalid client key", (r) => edit(r, `products/${sampleKey}/version.ts`, (t) => t.replace('"sample-carrier"', '"Sample Carrier"')), /clientKey "Sample Carrier" must be lower-case words/],
+    ["two clients' products", (r) => cpSync(join(runsRoot, "products"), join(r, "products"), { recursive: true }), /^The products have different client keys \(sample-carrier, sample-client\)/],
+    ["a product that does not load", (r) => writeFileSync(join(r, "products", sampleKey, "product.ts"), "export default nothing;\n"), /^A product does not load: /],
+    ["a product folder whose name is not a key", (r) => cpSync(join(r, "products", sampleKey), join(r, "products", "Sample_Two"), { recursive: true }), /^products\/Sample_Two has a product\.ts, but "Sample_Two" is not a product key .*, so every command skips it$/],
+    ["no products", (r) => rmSync(join(r, "products"), { recursive: true }), /^There are no products/],
+  ])("finds %s", async (_what, change, message) => {
+    const root = clientRepository();
+    change(root);
+    const found = await missing(root);
+    expect(found.some((m) => message.test(m)), found.join("\n")).toBe(true);
+  });
+
+  it("finds a Typst program that is missing or another version", async () => {
+    const root = clientRepository();
+    const typst = process.env.TYPST;
+    try {
+      process.env.TYPST = join(root, "no-typst");
+      expect(await missing(root)).toStrictEqual(['Typst 0.15.1 is not installed (as "typst" on PATH, or named by the TYPST environment variable)']);
+      const other = join(mkdtempSync(join(tmpdir(), "illustrations-typst-")), "typst");
+      dirs.push(join(other, ".."));
+      writeFileSync(other, "#!/bin/sh\necho 'typst 0.14.0 (x)'\n", { mode: 0o755 });
+      process.env.TYPST = other;
+      expect((await missing(root))[0]).toMatch(/is Typst 0\.14\.0; the products declare 0\.15\.1$/);
+    } finally {
+      if (typst === undefined) delete process.env.TYPST;
+      else process.env.TYPST = typst;
+    }
+  });
+
+  it("compares the source repository with the git remote, letter case included, when there is one", async () => {
+    const root = clientRepository();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+    git("init", "--quiet");
+    expect(await missing(root)).toStrictEqual([]);
+    git("remote", "add", "origin", `https://github.com/${SOURCE_REPOSITORY}.git`);
+    expect(await missing(root)).toStrictEqual([]);
+    git("remote", "set-url", "origin", "git@github.com:Sample-Org/sample-illustrations.git");
+    expect((await missing(root))[0]).toMatch(/^package\.json's illustrata\.sourceRepository is sample-org\/sample-illustrations, but the git remote is Sample-Org\/sample-illustrations/);
+    git("remote", "set-url", "origin", "https://git.example.com/a/b.git");
+    expect(await missing(root)).toStrictEqual([]);
+  });
+
+  it("reads GitHub remotes in every usual form", () => {
+    for (const url of ["https://github.com/o/r", "https://github.com/o/r.git", "https://x-access-token:abc@github.com/o/r.git", "git@github.com:o/r.git", "ssh://git@github.com/o/r.git"]) expect(githubRepositoryOf(url), url).toBe("o/r");
+    expect(githubRepositoryOf("https://example.com/o/r.git")).toBeNull();
+  });
+});
+
+describe("doctor --online", () => {
+  const SECRET = "never-print-this-value";
+  /** Canned answers, by the start of the command line; a function may throw. */
+  const github = (changes: Record<string, string | Error> = {}): Run => {
+    const env = `gh api --paginate repos/${SOURCE_REPOSITORY}`;
+    const answers: Record<string, string | Error> = {
+      [`npm view ${KIT_NAME} version`]: `${KIT_VERSION}\n`,
+      "gh repo view": JSON.stringify({ nameWithOwner: SOURCE_REPOSITORY, defaultBranchRef: { name: "main" } }),
+      [`${env}/actions/variables --jq .variables[].name`]: PUBLISH_VARIABLES.join("\n"),
+      [`${env}/actions/organization-variables --jq .variables[].name`]: "",
+      [`${env}/environments --jq`]: "npm\nstaging-candidates\n",
+      [`gh api repos/${SOURCE_REPOSITORY}/environments/staging-candidates/deployment-branch-policies`]: JSON.stringify({ branch_policies: [{ name: "main", type: "branch" }] }),
+      [`gh api repos/${SOURCE_REPOSITORY}/environments/staging-candidates`]: JSON.stringify({ deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } }),
+      [`gh api repos/${SOURCE_REPOSITORY}/rules/branches/main`]: JSON.stringify([{ type: "pull_request" }]),
+      ...changes,
+    };
+    return (command, args) => {
+      const line = [command, ...args].join(" ");
+      const key = Object.keys(answers).find((k) => line.startsWith(k));
+      const answer = key === undefined ? new Error(`unexpected: ${line}`) : answers[key]!;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    };
+  };
+  const root = clientRepository();
+  const online = (changes?: Record<string, string | Error>, installed = KIT_VERSION) => onlineChecks(root, github(changes), installed);
+  const failing = (changes?: Record<string, string | Error>, installed?: string) => online(changes, installed).filter((r) => r.status === "missing").map((r) => r.message);
+  const api = `gh api repos/${SOURCE_REPOSITORY}/environments/staging-candidates`;
+
+  it("passes a repository whose settings are right, every check made", () => {
+    expect(online().map((r) => r.status)).toStrictEqual(Array(9).fill("ok"));
+  });
+
+  it.each<[string, Record<string, string | Error>, RegExp]>([
+    ["an older kit", { [`npm view ${KIT_NAME} version`]: "99.1.0" }, /99\.1\.0 is the latest; run npx illustrations upgrade 99\.1\.0$/],
+    ["another repository", { "gh repo view": JSON.stringify({ nameWithOwner: "sample-org/renamed", defaultBranchRef: { name: "main" } }) }, /sourceRepository is sample-org\/sample-illustrations, but this GitHub repository is sample-org\/renamed/],
+    ["another default branch", { "gh repo view": JSON.stringify({ nameWithOwner: SOURCE_REPOSITORY, defaultBranchRef: { name: "trunk" } }) }, /^The default branch is trunk/],
+    ["a missing variable", { [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: PUBLISH_VARIABLES.slice(1).join("\n") }, /^Variable DEFINITION_PUBLISH_ENABLED does not exist/],
+    ["no environment", { [`gh api --paginate repos/${SOURCE_REPOSITORY}/environments --jq`]: "npm\n" }, /^Environment staging-candidates does not exist\. Create it, limited to main, before the publishing role exists/],
+    ["an unprotected environment", { [api]: JSON.stringify({ deployment_branch_policy: null }), [`${api}/deployment-branch-policies`]: "{}" }, /must allow deployments from the branch main only .*; it has no branch list$/],
+    ["an environment open to another branch", { [`${api}/deployment-branch-policies`]: JSON.stringify({ branch_policies: [{ name: "main", type: "branch" }, { name: "v*", type: "tag" }] }) }, /it allows branch main, tag v\*$/],
+    ["no ruleset", { [`gh api repos/${SOURCE_REPOSITORY}/rules/branches/main`]: "[]" }, /^No ruleset applies to the default branch main$/],
+  ])("finds %s", (_what, changes, message) => {
+    const found = failing(changes);
+    expect(found.some((m) => message.test(m)), found.join("\n")).toBe(true);
+  });
+
+  it("accepts variables set for the organization", () => {
+    const variables = `gh api --paginate repos/${SOURCE_REPOSITORY}/actions`;
+    expect(failing({ [`${variables}/variables --jq .variables[].name`]: "DEFINITION_PUBLISH_ROLE_ARN", [`${variables}/organization-variables --jq .variables[].name`]: PUBLISH_VARIABLES.join("\n") })).toStrictEqual([]);
+  });
+
+  it("notes, and does not fail on, what it cannot ask", () => {
+    const enoent = Object.assign(new Error(SECRET), { code: "ENOENT" });
+    const without = online({ [`npm view ${KIT_NAME} version`]: enoent, "gh repo view": enoent });
+    expect(without.map((r) => r.status)).toStrictEqual(["info", "info"]);
+    expect(without[1]!.message).toMatch(/gh command is not installed/);
+    const refused = online({ [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables`]: new Error(SECRET), [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: new Error(SECRET) });
+    expect(refused.filter((r) => r.status === "info")).toHaveLength(1);
+    expect(JSON.stringify([without, refused])).not.toContain(SECRET);
+  });
+
+  it("orders versions", () => {
+    expect([olderVersion("0.9.0", "0.10.0"), olderVersion("1.0.0", "0.10.0"), olderVersion("1.0.0", "1.0.0")]).toStrictEqual([true, false, false]);
+  });
+});
+
+describe("upgrade", () => {
+  it("takes one exact version", () => {
+    const root = clientRepository();
+    for (const args of [[], ["latest"], ["^1.0.0"], ["1.0.0", "2.0.0"], ["1.0.0; echo x"]]) expect(illustrations(root, ["upgrade", ...args]).stderr).toBe("Give one exact version, for example: upgrade 0.2.0\n");
+  });
+});

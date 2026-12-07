@@ -1,0 +1,61 @@
+{
+  "modelVersion": "1",
+  "preparedOn": "2026-11-18",
+  "premium": {
+    "value": 50000,
+    "display": "$50,000",
+    "source": {
+      "kind": "request",
+      "ref": "Premium"
+    }
+  },
+  "rate": {
+    "value": 0.03,
+    "display": "3.00%",
+    "source": {
+      "kind": "output",
+      "ref": "Rate"
+    }
+  },
+  "ledger": [
+    {
+      "year": {
+        "value": 1,
+        "display": "1",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[0].Year"
+        }
+      },
+      "accountValue": {
+        "value": 51500,
+        "display": "$51,500",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[0].Value"
+        }
+      }
+    },
+    {
+      "year": {
+        "value": 2,
+        "display": "2",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[1].Year"
+        }
+      },
+      "accountValue": {
+        "value": 53045,
+        "display": "$53,045",
+        "source": {
+          "kind": "output",
+          "ref": "Ledger[1].Value"
+        }
+      }
+    }
+  ],
+  "document": {
+    "footer": "Sample Fixed Annuity. Made up for the kit's tests."
+  }
+}

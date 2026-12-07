@@ -1,0 +1,16 @@
+# Text files are checked out with LF on every platform, so a release built
+# on any machine has the same bytes and the same release ID. The build also
+# refuses a .json, .mjs, .ts or .typ release source with a carriage return.
+* text=auto eol=lf
+
+# Binary: never converted.
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.xlsx binary

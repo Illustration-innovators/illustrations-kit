@@ -1,0 +1,9 @@
+{
+  "request": { "Premium": 50000, "Years": 2 },
+  "outputs": {
+    "Ledger": [{ "Year": 1, "Value": 51500, "Charge": 0.07 }, { "Year": 2, "Value": 53045, "Charge": 0.06 }],
+    "Rate": 0.03,
+    "Notes": [{ "Text": "An output the release does not declare." }]
+  },
+  "responseMeta": { "version": "0.1.0", "version_id": "33333333-3333-4333-8333-333333333333", "compiler_version": "1.2.0" }
+}

@@ -1,0 +1,125 @@
+# Rules for changing the kit
+
+Every client's illustrations repository builds its releases with this
+package. A change here reaches each of them when it upgrades, and what they
+build prints financial figures. Read this file before changing anything.
+
+## What lives where
+
+| Path | What it is | Risk of a change |
+|---|---|---|
+| `src/num.ts`, `src/design.ts` | Bundled into every product's `logic.mjs` | Highest: every release ID, and how numbers round and print |
+| `src/release.ts`, `src/bundle.ts`, `src/runs.ts`, `src/output-names.ts`, `src/response-data.ts`, `src/review.ts` | What a release holds, and its checks | The portal validates the same format strictly |
+| `src/placeholders.ts`, conditions, `caseFor`, `fillRevealedSamples` | Design mode's algorithm | The portal has the same one; both run the shared vectors |
+| `src/publish.ts`, `src/source.ts`, `.github/workflows/publish-release.yml` | Publishing | Security |
+| `src/check-workflows.ts`, `src/doctor.ts`, `src/sync.ts` | What client CI enforces | Can stop every client's CI |
+| `src/testing.ts`, `src/design-suite.ts`, `src/vitest.ts`, `src/types.ts` | What client repositories import | Removing or narrowing anything is breaking |
+| `typst/review.typ` | Copied into every reviewed document, so part of those releases | Changes release IDs when clients copy it |
+| `docs/AGENTS_SHARED.md` | Copied into every client's `AGENTS.md` | Changes what every client's agents are told |
+| `bin/`, `src/cli.ts`, `scripts/build.mjs` | The command line and the build of `dist/` | |
+| `tests/sample-*/` | Made-up products, each laid out as a client repository | |
+
+`docs/` is written for client repositories and ships in the package. Rules
+for this repository belong in this file, and releasing in `README.md`.
+
+## Rules
+
+### Byte stability
+
+`logic.mjs` is hashed into the release ID, and it contains `num` and
+`design`. A release ID that changes without a reason makes every client
+re-verify every product.
+
+- Do not change the code of `src/num.ts` or `src/design.ts`, or the comments
+  inside the `format` object (esbuild keeps comments inside an object),
+  unless the change is worth a major version. Comments outside are free.
+- esbuild's version decides bytes. It is an exact dependency, and the build
+  refuses to run with another. Upgrading it is a major version unless the
+  golden IDs and real products prove otherwise.
+- `dist/*.js` is written by esbuild one file at a time, never by tsc, whose
+  line breaks end up in `logic.mjs`.
+- The kit's modules are labelled `// kit/<name>.ts` in the bundle. That
+  label is now part of the format; do not "correct" it.
+- `package.json` has no `sideEffects` field, which would change what esbuild
+  keeps.
+- `tests/golden.ts` pins the samples' release IDs. If one changes, either
+  the sample changed, or every client's IDs change. Never update it just to
+  pass. Before releasing a change to anything in the first two rows above,
+  also build a real client repository before and after and compare its IDs.
+
+### What is a major version
+
+Anything that changes the bytes of a release, the release format, or what a
+repository must do to keep working: removing or renaming an export, command,
+option or workflow input; a new check that existing repositories fail.
+Before 1.0, use a minor for these and start the changeset with "Breaking".
+
+### The portal first
+
+The portal refuses a release it does not understand. For a change to
+`release.json`, `contract.json`, `review.json`, the model rules or design
+mode: the portal learns it and is live, then the kit writes it. The
+changeset names the portal change. Never loosen a check here because the
+portal would accept more.
+
+`tests/design-review-vectors.json` is the vector file the portal tests too,
+without the entries that hold a real product's `review.json` (this
+repository is public). The whole file is checked against the installed kit
+in a private repository. Never edit it here: the platform's file changes
+first, then this copy and its pinned SHA-256.
+
+### The project's root
+
+Nothing may find the client's repository from the kit's own location.
+Functions take `repoRoot`; only `src/package.ts` looks at where the kit is,
+and only for the kit's own files. `products/<key>/` is the fixed layout.
+
+### No product or client code
+
+The kit holds nothing specific to a client or product. Samples are made up.
+
+### Public repository
+
+This repository and package are public. Never commit credentials, keys, AWS
+account IDs, role ARNs, bucket names, internal host names, Spark tenants,
+the names of clients or people, client data, or the names of internal
+documents: not in code, docs, fixtures, test names, commit messages or pull
+requests.
+
+### Workflows
+
+- Pin every action to a full commit SHA with a `# vX.Y.Z` comment. Write
+  YAML in block style. No secrets, no workflow-level permissions.
+- `id-token: write` only on the two publish jobs. Each may run exactly the
+  lines `tests/workflows.test.ts` lists. Change the list together with the
+  job, and read the change as a security change.
+- The publish job of `publish-release.yml` builds from its own checkout with
+  install scripts off, refuses unless its commit is main's head, and checks
+  everything before the step that assumes the role. Never pass anything into
+  it from another job, give it a package cache, or run tests in it.
+- Client repositories call the workflows at a version's tag, so a workflow
+  and the commands it runs always ship together. A tag is as sensitive as
+  the credentials of every client's publish job: rulesets protect `v*` and
+  `main` (README.md, "First-time set-up").
+- What the publish job runs loads no npm package but esbuild, TypeScript and
+  tsx. Import anything that needs another one only inside the command that
+  uses it (`src/cli.ts`; `tests/cli.test.ts` checks).
+- `scripts/install-typst.sh` verifies the archive's SHA-256. Its header says
+  how to change the version. The portal's renderer must move with it.
+
+## Checks
+
+```bash
+npm ci
+npm run ci            # build, typecheck, every test (needs Typst 0.15.1)
+npm pack --dry-run    # package contents
+```
+
+`tests/pack.test.ts` installs the packed package into a made-up client
+repository with npm, so it needs npm's registry or cache. CI runs everything
+on the oldest supported Node too (22.14.0), where Node cannot load
+TypeScript by itself.
+
+Add a changeset for anything a client repository would notice
+(`npx changeset`). Plain comments and documents. Exact versions for every
+dependency.

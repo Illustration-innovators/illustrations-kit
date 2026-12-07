@@ -1,0 +1,106 @@
+{
+  "modelVersion": "1.0",
+  "productName": "Sample Index Annuity",
+  "preparedOn": "2026-11-18",
+  "premium": {
+    "value": 50000,
+    "display": "$50,000",
+    "source": {
+      "kind": "request",
+      "ref": "Premium"
+    }
+  },
+  "rate": {
+    "value": 0.035,
+    "display": "3.50%",
+    "source": {
+      "kind": "output",
+      "ref": "rates:Rates[0].Rate"
+    }
+  },
+  "rows": [
+    {
+      "year": {
+        "value": 1,
+        "display": "1",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[0].Year"
+        }
+      },
+      "current": {
+        "value": 51750.25,
+        "display": "$51,750",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[0].Value"
+        }
+      },
+      "guaranteed": {
+        "value": 50500,
+        "display": "$50,500",
+        "source": {
+          "kind": "output",
+          "ref": "guaranteed:Ledger[0].Value"
+        }
+      }
+    },
+    {
+      "year": {
+        "value": 2,
+        "display": "2",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[1].Year"
+        }
+      },
+      "current": {
+        "value": 53561.51,
+        "display": "$53,562",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[1].Value"
+        }
+      },
+      "guaranteed": {
+        "value": 51005,
+        "display": "$51,005",
+        "source": {
+          "kind": "output",
+          "ref": "guaranteed:Ledger[1].Value"
+        }
+      }
+    },
+    {
+      "year": {
+        "value": 3,
+        "display": "3",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[2].Year"
+        }
+      },
+      "current": {
+        "value": 55436.17,
+        "display": "$55,436",
+        "source": {
+          "kind": "output",
+          "ref": "current:Ledger[2].Value"
+        }
+      },
+      "guaranteed": {
+        "value": 51515.05,
+        "display": "$51,515",
+        "source": {
+          "kind": "output",
+          "ref": "guaranteed:Ledger[2].Value"
+        }
+      }
+    }
+  ],
+  "workbookVersions": {
+    "current": "0.1.0",
+    "guaranteed": "0.1.0",
+    "rates": "0.2.0"
+  }
+}

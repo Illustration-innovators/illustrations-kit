@@ -1,0 +1,154 @@
+# @illustrata/illustrations-kit
+
+Builds, checks, prints and publishes illustration releases for the Illustrata
+portal.
+
+A client's annuity illustration products live in that client's own
+repository, one folder each: the request a caller sends, the mapping to and
+from the Coherent workbook, the pages in Typst, and saved cases. This package
+turns each product into a release, a folder of checked files named by a hash
+of its contents, and publishes it to Illustrata's staging bucket. An
+Illustrata admin then registers the release in the portal and connects it to
+a product. Nothing here can activate a release or reach production.
+
+```text
+client repository                  this package                     Illustrata portal
+products/<key>/   -- build, check, print, publish -->  release  -->  register, connect, run
+```
+
+**Who uses it:** people and coding agents working in a client's
+illustrations repository. If that is you, start with the repository's
+`AGENTS.md` and [docs/WORKING.md](docs/WORKING.md). To change the kit itself,
+start with [AGENTS.md](AGENTS.md).
+
+## Install
+
+A new repository starts from the illustrations template
+([docs/CLIENT_REPO_SETUP.md](docs/CLIENT_REPO_SETUP.md)). In an existing one:
+
+```bash
+npm install --save-dev --save-exact @illustrata/illustrations-kit
+```
+
+Node 22.14 or later. `vitest` 4 is a peer dependency. Printing needs Typst
+0.15.1 as `typst` on `PATH`, or named by the `TYPST` environment variable.
+Pin an exact version: the workflows are called at the same version's tag.
+
+## Commands
+
+`npx illustrations <command>`, anywhere inside the repository (or with
+`--root <folder>`). Leave out `[product]` to act on every product.
+
+| Command | What it does |
+|---|---|
+| `build-release [product] [--out <dir>] [--skip-design-print]` | Builds and verifies `dist/releases/<definitionKey>/<releaseId>/`, and prints design mode |
+| `approve-fixtures [product]` | Writes each saved case's approved model |
+| `approve-pages [product] [--document <name>]` | Prints every saved case and writes its page text |
+| `print [product] <case> [--document <name>] [--out <pdf>] [--png <dir>] [--design]` | Prints one saved case |
+| `capture [product] [--case <names>] [--new <folder>]` | Sends the saved cases' requests to Spark again, or captures new ones |
+| `copy-typst [product] [--document <name>]` | Copies the kit's `lib/review.typ` into the reviewed document |
+| `tool <name> [product]` | Runs `products/<product>/tools/<name>.ts` |
+| `verify-release <releaseDir>` | Checks a built release folder |
+| `publish <releasesDir> (--check \| --bucket <name>)` | Checks, or publishes, every release in the folder (publishing runs in CI only) |
+| `check-workflows` | The repository's workflows follow the rules |
+| `template-guard` | No product keeps the template's client key |
+| `sync [--strict]` | Updates the workflow tags and `AGENTS.md`'s shared section to the installed kit; `--strict` only checks |
+| `doctor [--online]` | Checks the whole set-up; `--online` asks npm and GitHub too |
+| `upgrade <version>` | Installs exactly that version, then syncs |
+
+## Imports
+
+| `@illustrata/illustrations-kit/...` | For |
+|---|---|
+| `types` | Types of products, mapping code and the response tables |
+| `num` | Numbers with sources, and their formats. Bundled into `logic.mjs` |
+| `design` | Design mode in `shape`. Bundled into `logic.mjs` |
+| `review`, `review-inputs` | The type and helpers for `review.ts` |
+| `placeholders` | Design mode's placeholder answers, for tests |
+| `testing` | For tests and tools: saved cases, the build and its checks, printing, reading PDFs, the repository's root |
+| `testing/design` | `designCaseSuite`, which registers a product's design-mode tests |
+| `vitest` | `illustrationsTestConfig`, for `vitest.config.ts` |
+
+Mapping code may use only `num`, `design` and types. The build refuses any
+other kit module, any npm package and any file outside the repository.
+
+## Workflows
+
+Client repositories call two reusable workflows of this repository at the
+tag of their installed kit:
+[`client-ci.yml`](.github/workflows/client-ci.yml) (no AWS access) and
+[`publish-release.yml`](.github/workflows/publish-release.yml).
+[docs/PUBLISHING.md](docs/PUBLISHING.md) says what they do and why.
+
+## Versions
+
+Semantic versions, with Changesets.
+
+- **Patch and minor** versions leave every product's release ID the same.
+- A **major** version changes what a release holds (its bytes, so its ID) or
+  needs a newer portal. Its changelog entry says which portal change must be
+  live first and what a client repository has to do.
+- Before 1.0 a minor version may do what a major does. Its changelog entry
+  then starts with "Breaking".
+
+This version writes `release.json` `schemaVersion` 1 and 2 (runtime
+contracts 1 and 2) and `review.json` `reviewVersion` 1.
+
+### Releasing a version
+
+1. Every pull request with a user-visible change carries a changeset
+   (`npx changeset`).
+2. On a branch from `main`: `npm run version-packages`, then
+   `npm install --package-lock-only`. Update the version in the examples of
+   `docs/CLIENT_REPO_SETUP.md`. Review `CHANGELOG.md` and merge.
+3. Tag that commit on `main` `v<version>` and push the tag.
+   `npm-publish.yml` checks that the commit is on `main` and that the tag is
+   the package's version, runs every test and publishes through npm trusted
+   publishing; no token is stored. A version already on npm is skipped.
+4. Client repositories move with `npx illustrations upgrade <version>`.
+
+Never move or delete a version's tag, and never reuse a version.
+
+### First-time set-up
+
+In this order, before any tag is pushed:
+
+1. **Ruleset on `main`** (Settings, Rules, Rulesets; target: the default
+   branch): pull requests required, the CI checks required, no force push,
+   no deletion.
+2. **Ruleset on tags `v*`**: restrict creations, updates and deletions, with
+   only the kit's maintainers able to bypass it.
+
+   Every client repository's publish job, which can assume that client's AWS
+   role, runs `publish-release.yml` from this repository at a `v*` tag.
+   Whoever can move a tag, or put a commit under a new one, can run code
+   with those credentials and publish to npm. The check in
+   `npm-publish.yml` does not stop that: a tag runs the workflow file of its
+   own commit.
+3. **Environment `npm`** (Settings, Environments), with deployments limited
+   to the tags `v*` ("Selected branches and tags"). Create it before the
+   workflow first runs: GitHub creates an unprotected environment on first
+   use.
+4. **Publish 0.1.0 by hand**, because npm needs the package to exist before
+   it takes a trusted publisher: from a clean checkout of the commit on
+   `main` that will be tagged, `npm ci --ignore-scripts`, `npm run ci`,
+   `npm publish --access public`.
+5. **Trusted publisher** on npmjs.com, in the package's settings: this
+   repository, workflow `npm-publish.yml`, environment `npm`. Then disallow
+   publishing with tokens there.
+6. **Push the tag `v0.1.0`** at that same commit. The workflow finds the
+   version on npm and publishes nothing; client repositories can now call
+   the workflows at it.
+
+## Documents
+
+| File | Covers |
+|---|---|
+| [docs/CLIENT_REPO_SETUP.md](docs/CLIENT_REPO_SETUP.md) | Setting up a client repository, end to end |
+| [docs/WORKING.md](docs/WORKING.md) | Everyday jobs, step by step; what goes in each file; upgrading the kit |
+| [docs/FORMAT.md](docs/FORMAT.md) | The release, mapping code, the model, saved cases, `response.ts`, `review.ts`, design mode |
+| [docs/PAGES.md](docs/PAGES.md) | Element labels on the pages |
+| [docs/WORKBENCH.md](docs/WORKBENCH.md) | The PDF workbench: adding it to a product, and what is checked |
+| [docs/PUBLISHING.md](docs/PUBLISHING.md) | How a release is published, the workflow rules, when a run fails |
+| [docs/AGENTS_SHARED.md](docs/AGENTS_SHARED.md) | The rules section every client repository's `AGENTS.md` carries |
+| [AGENTS.md](AGENTS.md) | Rules for changing this repository |

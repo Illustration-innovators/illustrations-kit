@@ -1,0 +1,151 @@
+# Reusable workflow: publishes every product's release to the staging
+# definitions bucket. A client's illustrations repository calls it on every
+# push to main and on a manual run from main, at the tag of its installed
+# kit (npx illustrations check-workflows holds the caller to this form):
+#
+#   jobs:
+#     release:
+#       if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+#       uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v<version>
+#       permissions:
+#         contents: read
+#         id-token: write
+#       with:
+#         role-arn: ${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}
+#         aws-region: ${{ vars.DEFINITION_AWS_REGION }}
+#         bucket: ${{ vars.DEFINITION_BUCKET }}
+#
+# A release already in the bucket with the same files is put again
+# conditionally, found already there and checked, so nothing changes for it.
+# Publishing registers and activates nothing: an Illustrata admin registers
+# the release in the staging portal and connects it to a product.
+# docs/PUBLISHING.md has the settings this needs and what to do when a run
+# fails.
+#
+# Off until the caller's repository variable DEFINITION_PUBLISH_ENABLED is
+# "true". The test job runs the set-up checks, the type check, the tests and
+# a whole build, design mode printed, with their dependencies' code, and has
+# no AWS access. Its build is thrown away. The publish job
+# builds its own release from its own checkout of the commit, installed with
+# install scripts off, and checks it; the step that assumes the publishing
+# role comes after those checks, and a failed check stops the job before it.
+# The job's id-token: write covers every one of its steps, though: any code
+# its steps run (git, npm, tsx, esbuild, the kit and the repository's
+# products) could ask GitHub for a token and assume the role itself. That is
+# why no install script runs here and why the kit's tests allow this job
+# only the run lines it has. Nothing is passed from one job to the other.
+# Only the publish job can assume the role, through the caller's
+# staging-candidates environment, which must be limited to main. No secrets
+# are used.
+name: Publish illustration releases
+
+on:
+  workflow_call:
+    inputs:
+      role-arn:
+        description: The repository's publishing role (DEFINITION_PUBLISH_ROLE_ARN).
+        type: string
+        required: true
+      aws-region:
+        description: The bucket's region (DEFINITION_AWS_REGION).
+        type: string
+        required: true
+      bucket:
+        description: The staging definitions bucket (DEFINITION_BUCKET).
+        type: string
+        required: true
+
+permissions: {}
+
+# One publish at a time. The name is the kit's own: a caller that used the
+# same group for itself would wait for itself.
+concurrency:
+  group: illustrations-kit-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Set-up, type check, tests and design mode
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install Typst 0.15.1
+        run: bash node_modules/@illustrata/illustrations-kit/scripts/install-typst.sh
+      # Includes the workflow rules.
+      - name: Set-up
+        run: npx --no-install illustrations doctor
+      - run: npm run typecheck
+      - run: npm test
+      # Prints design mode for every saved case, which the publish job, with
+      # no Typst, cannot.
+      - name: Build the releases, design mode printed
+        run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases"
+
+  publish:
+    name: Build, check and publish to staging
+    needs: test
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging-candidates
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # The full history, so that origin/main is main's head as fetched now.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # A re-run of an old run, or a run that a later push overtook, must not
+      # publish a release that main has moved on from.
+      - name: Stop unless this commit is the head of main
+        run: |
+          head="$(git rev-parse --verify refs/remotes/origin/main)"
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "This run is for $GITHUB_SHA, but main is now at $head. Not publishing; the run for main's head publishes." >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      # No install scripts run on a runner that is about to hold AWS
+      # credentials. The build runs the kit, tsx, esbuild and TypeScript from
+      # this commit's lockfile, and the repository's own products.
+      - run: npm ci --ignore-scripts
+      # The test job printed design mode (no Typst here).
+      - name: Build the releases from this checkout
+        run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print
+      - name: Check the releases as the publisher does
+        run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check
+      - name: Check the inputs
+        env:
+          ROLE_ARN: ${{ inputs.role-arn }}
+          AWS_REGION_NAME: ${{ inputs.aws-region }}
+          BUCKET: ${{ inputs.bucket }}
+        run: |
+          missing=""
+          [ -n "$ROLE_ARN" ] || missing="$missing DEFINITION_PUBLISH_ROLE_ARN"
+          [ -n "$AWS_REGION_NAME" ] || missing="$missing DEFINITION_AWS_REGION"
+          [ -n "$BUCKET" ] || missing="$missing DEFINITION_BUCKET"
+          if [ -n "$missing" ]; then
+            echo "Repository variables not set:$missing" >&2
+            exit 1
+          fi
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ inputs.role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+      - name: Publish
+        env:
+          DEFINITION_BUCKET: ${{ inputs.bucket }}
+        run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET"
