@@ -45,7 +45,7 @@ Pin an exact version: the workflows are called at the same version's tag.
 | `approve-fixtures [product]` | Writes each saved case's approved model |
 | `approve-pages [product] [--document <name>]` | Prints every saved case and writes its page text |
 | `print [product] <case> [--document <name>] [--out <pdf>] [--png <dir>] [--design]` | Prints one saved case |
-| `capture [product] [--case <names>] [--new <folder>]` | Sends the saved cases' requests to Spark again, or captures new ones |
+| `capture [product] [--case <names>] [--new <folder>]` | Sends the saved cases' requests to Coherent again, through the portal, or captures new ones |
 | `copy-typst [product] [--document <name>]` | Copies the kit's `lib/review.typ` into the reviewed document |
 | `tool <name> [product]` | Runs `products/<product>/tools/<name>.ts` |
 | `verify-release <releaseDir>` | Checks a built release folder |
