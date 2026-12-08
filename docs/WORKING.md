@@ -286,24 +286,34 @@ Files: `fixtures/<case>.json`, then the approved files the commands write.
 
 ### With the capture command
 
-`npx --no-install illustrations capture` calls the product's Spark service
-itself (`src/capture.ts`). It needs, once, some local settings, never
-committed: put them in a `.env` file at the repository root, which git
-ignores (or set them in the terminal, which wins over `.env`):
+`npx --no-install illustrations capture` sends the workbook inputs to the
+Illustrata portal, which calls Coherent and returns the raw outputs
+(`src/capture.ts`). You need no Coherent key. It needs, once, some local
+settings, never committed: put them in a `.env` file at the repository root,
+which git ignores (or set them in the terminal, which wins over `.env`):
 
 ```
-SPARK_API_KEY=<the key>
-SPARK_TENANT=<the Spark tenant>
-SPARK_URL_FIXED_ANNUITY=<the fixed-annuity service's execute URL>
-SPARK_URL_INDEX_ANNUITY=<the index-annuity service's execute URL>
+ILLUSTRATA_API_URL=<the portal's API address, for example https://api.example.com>
+ILLUSTRATA_API_KEY=<an Illustrata API key linked to the products>
+ILLUSTRATA_PRODUCT_FIXED_ANNUITY=<the fixed-annuity product's slug in the portal>
+ILLUSTRATA_PRODUCT_INDEX_ANNUITY=<the index-annuity product's slug in the portal>
 ```
 
-`SPARK_URL_<PRODUCT>` is the product key in capitals with `_` for `-`. A
-runtime contract 2 product with more than one service takes one URL per
-service, `SPARK_URL_<PRODUCT>_<SERVICE>`. The execute URL is in Spark: the
-service, API Tester, Integration. If the service wants the key in a
-header other than `x-synthetic-key`, set `SPARK_KEY_HEADER`. Never commit
-a key or put these in a tracked file.
+`ILLUSTRATA_PRODUCT_<PRODUCT>` is the product key in capitals with `_` for
+`-`. Use the staging portal and its test products. Which workbook the portal
+calls:
+
+- **A release is connected to the product:** the workbook address and version
+  on its Illustration engine card. To capture from a newer workbook version,
+  change it there first.
+- **No release yet (a new product):** create the product in the portal with
+  its Coherent connection and the workbook's execute URL as its endpoint, and
+  link the API key to it. A runtime contract 2 product with several services
+  needs one such portal product per service until its first release is
+  connected, named with `ILLUSTRATA_PRODUCT_<PRODUCT>_<SERVICE>`. Remove those
+  lines afterwards.
+
+Every call is in the portal's request log.
 
 Then:
 
@@ -314,9 +324,9 @@ npx --no-install illustrations capture index-annuity --new <folder>     # each <
 ```
 
 For each case it runs the product's own `prepare` (with
-`fixtures/context.json`'s `preparedOn`), sends the inputs to Spark (once per
+`fixtures/context.json`'s `preparedOn`), sends the inputs to the portal (once per
 run for contract 2), and writes `fixtures/<case>.json` with the request, the
-inputs sent (contract 2), Spark's outputs unchanged and the response's
+inputs sent (contract 2), Coherent's outputs unchanged and the response's
 version fields. It writes nothing if any case fails. Then it approves the
 models and the page text, as the two approve commands below do. Read the
 whole diff before committing: a changed number is a changed illustration.

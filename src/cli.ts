@@ -60,7 +60,7 @@ Products
   approve-pages [productKey] [--document <name>]
       Print every saved case and write its page text
   capture [productKey] [--case <name,...>] [--new <folder>]
-      Send the saved cases' requests to Spark again, or capture new ones
+      Send the saved cases' requests to Coherent again, through the portal, or capture new ones
   copy-typst [productKey] [--document <name>]
       Copy the kit's lib/review.typ into the document (no key: every product with review.ts)
   tool <name> [productKey]

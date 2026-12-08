@@ -183,8 +183,9 @@ npx --no-install illustrations build-release
 
 ### Secrets
 
-Never commit credentials, Spark keys, tenants or addresses, AWS account IDs,
-bucket names or role ARNs. Local Spark settings go in `.env`, which git
+Never commit credentials, API keys, Coherent tenants or addresses, AWS
+account IDs, bucket names or role ARNs. Local settings for `capture` (the
+Illustrata API address and key, and product slugs) go in `.env`, which git
 ignores. The workflows use repository variables and no secrets.
 
 ### Updating the kit

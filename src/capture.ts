@@ -1,4 +1,4 @@
-/* Capturing saved cases from Coherent Spark.
+/* Capturing saved cases from Coherent, through the Illustrata portal.
 
    `npx --no-install illustrations capture <productKey>` sends each saved case's request
    again and replaces its answer in fixtures/<case>.json; with
@@ -10,25 +10,28 @@
    How a case is captured: the product's own prepare (from its TypeScript
    source, with fixtures/context.json's preparedOn) makes the workbook
    inputs, one set for a runtime contract 1 product or one per run for
-   runtime contract 2, and each set is sent to the product's Spark service.
+   runtime contract 2. Each set is sent to the Illustrata portal
+   (POST /api/<product>/cv-outputs), which passes it to the product's Coherent
+   workbook with the portal's own connection and returns what came back.
    The fixture keeps the request, and for each call the inputs sent (contract
-   2), Spark's response_data.outputs unchanged, and from response_meta the
-   version, version_id and compiler_version (docs/WORKING.md, "Add or
-   replace a saved case").
+   2), response_data.outputs unchanged, and from response_meta the version,
+   version_id and compiler_version (docs/WORKING.md, "Add or replace a saved
+   case").
 
    Where to send, and the key, are local settings, never in the repository:
    environment variables, or the same names in a .env file at the
    repository root (git ignores .env; a variable already set in the
    terminal wins):
-     SPARK_API_KEY          the key
-     SPARK_TENANT           the Spark tenant
-     SPARK_URL_<PRODUCT>    the service's execute URL, the product key in
-                            capitals with _ for - (SPARK_URL_FIXED_ANNUITY)
-     SPARK_URL_<PRODUCT>_<SERVICE>   for a runtime contract 2 product with
-                            more than one service (SPARK_URL_X_RATES); with
-                            one service SPARK_URL_<PRODUCT> is enough
-   The key is sent only to those URLs, in the header SPARK_KEY_HEADER names
-   (x-synthetic-key when not set), and is never printed or written. */
+     ILLUSTRATA_API_URL     the portal's API address
+     ILLUSTRATA_API_KEY     an API key linked to the products
+     ILLUSTRATA_PRODUCT_<PRODUCT>   the product's slug in the portal, the
+                            product key in capitals with _ for -
+                            (ILLUSTRATA_PRODUCT_FIXED_ANNUITY)
+     ILLUSTRATA_PRODUCT_<PRODUCT>_<SERVICE>   optional: another portal
+                            product to use for one service of a runtime
+                            contract 2 product. Needed only with several
+                            services, before the first release is connected
+   The key is sent only to that address, and is never printed or written. */
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,23 +41,30 @@ import { own, runtimeContractOf } from "./runs.ts";
 import { fixtureOperation, loadProduct, loadSourceLogic, productDirFor } from "./release.ts";
 import type { AnyProductDefinition, ProductDefinition2 } from "./types.ts";
 
-export interface SparkConfig {
-  tenant: string;
-  /** Contract 1: the service's execute URL. */
-  url?: string;
-  /** Contract 2: each declared service's execute URL. */
-  services?: Record<string, string>;
+/** Where one set of workbook inputs goes. */
+export interface PortalTarget {
+  /** The product's slug in the portal. */
+  slug: string;
+  /** Which of the connected release's services, when it has several. */
+  service?: string;
 }
 
-export interface SparkAnswer {
+export interface PortalConfig {
+  /** Contract 1: the product. */
+  target?: PortalTarget;
+  /** Contract 2: each declared service. */
+  services?: Record<string, PortalTarget>;
+}
+
+export interface PortalAnswer {
   outputs: unknown;
   responseMeta: { version: unknown; version_id: unknown; compiler_version: unknown };
-  /** Spark's errors and warnings, for the report only (not saved). */
+  /** Coherent's errors and warnings, for the report only (not saved). */
   notes: string[];
 }
 
-/** Sends one set of inputs to one Spark service. */
-export type SparkCall = (url: string, inputs: Record<string, unknown>) => Promise<SparkAnswer>;
+/** Sends one set of workbook inputs. */
+export type PortalCall = (target: PortalTarget, inputs: Record<string, unknown>) => Promise<PortalAnswer>;
 
 /** Reads .env at the repository root into the environment, if there is
  *  one. A variable already set in the terminal is kept. */
@@ -65,51 +75,61 @@ export function loadLocalEnv(repoRoot: string): void {
 
 const envName = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
 
+const HOW_TO_SET = "in the terminal or in .env at the repository root";
+
 /** Where to send a product's cases, from the environment. */
-export function readSparkConfig(product: AnyProductDefinition, env: Record<string, string | undefined> = process.env): SparkConfig {
-  const isUrl = (v: unknown): v is string => typeof v === "string" && /^https:\/\/\S+\/execute$/.test(v);
-  const tenant = env.SPARK_TENANT;
-  if (!tenant) throw new Error("SPARK_TENANT is not set: the Spark tenant, in the terminal or in .env at the repository root");
-  const base = `SPARK_URL_${envName(product.productKey)}`;
-  const need = (name: string): string => {
+export function readPortalConfig(product: AnyProductDefinition, env: Record<string, string | undefined> = process.env): PortalConfig {
+  const base = `ILLUSTRATA_PRODUCT_${envName(product.productKey)}`;
+  const slugOf = (name: string): string => {
     const v = env[name];
-    if (!isUrl(v)) throw new Error(`${name} is not set to the service's https execute URL (Spark: the service, API Tester, Integration), in the terminal or in .env at the repository root`);
+    if (!v || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)) throw new Error(`${name} is not set to the product's slug in the Illustrata portal (lower-case words joined by hyphens), ${HOW_TO_SET}`);
     return v;
   };
-  if (runtimeContractOf(product) === 2) {
-    const names = Object.keys((product as ProductDefinition2).services);
-    if (names.length === 1) return { tenant, services: { [names[0]!]: need(env[`${base}_${envName(names[0]!)}`] ? `${base}_${envName(names[0]!)}` : base) } };
-    return { tenant, services: Object.fromEntries(names.map((n) => [n, need(`${base}_${envName(n)}`)])) };
-  }
-  return { tenant, url: need(base) };
+  if (runtimeContractOf(product) !== 2) return { target: { slug: slugOf(base) } };
+  const names = Object.keys((product as ProductDefinition2).services);
+  return {
+    services: Object.fromEntries(
+      names.map((n): [string, PortalTarget] => {
+        const own = `${base}_${envName(n)}`;
+        if (env[own]) return [n, { slug: slugOf(own) }];
+        return [n, names.length === 1 ? { slug: slugOf(base) } : { slug: slugOf(base), service: n }];
+      }),
+    ),
+  };
 }
 
-/** The key, from the environment (after loadLocalEnv). */
-export function sparkKey(env: Record<string, string | undefined> = process.env): string {
-  const key = env.SPARK_API_KEY;
-  if (!key) {
-    throw new Error('No Spark API key. Set it for this terminal ($env:SPARK_API_KEY = "<key>" in PowerShell, export SPARK_API_KEY=<key> in bash), or put the line SPARK_API_KEY=<key> in a .env file at the repository root (git ignores it).');
+/** The portal's address and the key, from the environment (after loadLocalEnv). */
+export function readPortalAccess(env: Record<string, string | undefined> = process.env): { url: string; key: string } {
+  const url = env.ILLUSTRATA_API_URL?.replace(/\/+$/, "");
+  // Plain http only for a portal on this machine: the key travels with the call.
+  if (!url || !/^(?:https:\/\/[^\s/?#@]+|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/.test(url)) {
+    throw new Error(`ILLUSTRATA_API_URL is not set to the Illustrata portal's https API address, without a path, ${HOW_TO_SET}`);
   }
-  return key;
+  const key = env.ILLUSTRATA_API_KEY;
+  if (!key) throw new Error(`ILLUSTRATA_API_KEY is not set: an Illustrata API key linked to the product, ${HOW_TO_SET} (git ignores .env)`);
+  return { url, key };
 }
 
-/** The real call: Spark's v3 execute API. */
-export function sparkFetch(tenant: string, key: string, header = process.env.SPARK_KEY_HEADER || "x-synthetic-key"): SparkCall {
-  return async (url, inputs) => {
-    const res = await fetch(url, {
+/** The real call: the portal's raw contract values route. */
+export function portalFetch({ url, key }: { url: string; key: string }): PortalCall {
+  return async ({ slug, service }, inputs) => {
+    const path = `/api/${slug}/cv-outputs`;
+    const res = await fetch(`${url}${path}${service ? `?service=${encodeURIComponent(service)}` : ""}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-tenant-name": tenant, [header]: key },
-      body: JSON.stringify({ request_data: { inputs }, request_meta: {} }),
+      redirect: "error",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ inputs }),
     });
     const text = await res.text();
     let body: Record<string, any>;
     try {
       body = JSON.parse(text) as Record<string, any>;
     } catch {
-      throw new Error(`Spark answered HTTP ${res.status}, not JSON: ${text.slice(0, 300)}`);
+      throw new Error(`The portal answered HTTP ${res.status} for ${path}, not JSON: ${text.slice(0, 300)}`);
     }
     if (!res.ok || !isObject(body.response_data) || !("outputs" in body.response_data)) {
-      throw new Error(`Spark answered HTTP ${res.status}: ${JSON.stringify(body.error ?? body.response_data?.errors ?? body).slice(0, 500)}`);
+      const why = typeof body.message === "string" ? `${body.message}${body.requestId ? ` (request ${body.requestId}, see the portal's request log)` : ""}` : JSON.stringify(body).slice(0, 500);
+      throw new Error(`The portal answered HTTP ${res.status} for ${path}: ${why}`);
     }
     const notes: string[] = [];
     for (const kind of ["errors", "warnings"] as const) {
@@ -153,14 +173,14 @@ export interface Captured {
   notes: string[];
 }
 
-/** Captures each source: prepare, then one Spark call per set of inputs. */
+/** Captures each source: prepare, then one portal call per set of inputs. */
 export async function captureCases(args: {
   productDir: string;
   product: AnyProductDefinition;
   logic: { operations: Record<string, { prepare: (request: unknown, context: any) => any }> };
-  config: SparkConfig;
+  config: PortalConfig;
   sources: CaptureSource[];
-  call: SparkCall;
+  call: PortalCall;
   log?: (line: string) => void;
 }): Promise<Captured[]> {
   const { product, config, call } = args;
@@ -191,7 +211,7 @@ export async function captureCases(args: {
       captured.push({ name, fixture: { request, answers }, notes });
     } else {
       log(name);
-      const a = await call(config.url!, prepared.inputs as Record<string, unknown>);
+      const a = await call(config.target!, prepared.inputs as Record<string, unknown>);
       notes.push(...a.notes);
       captured.push({ name, fixture: { request, outputs: a.outputs, responseMeta: a.responseMeta }, notes });
     }
@@ -208,13 +228,13 @@ export async function captureCommand(repoRoot: string, productKey: string, opts:
   const productDir = productDirFor(repoRoot, productKey);
   const product = await loadProduct(repoRoot, productKey);
   loadLocalEnv(repoRoot);
-  const config = readSparkConfig(product);
-  const key = sparkKey();
+  const config = readPortalConfig(product);
+  const access = readPortalAccess();
   const logic = (await loadSourceLogic(repoRoot, productKey)) as unknown as Parameters<typeof captureCases>[0]["logic"];
   const sources = opts.newFolder ? newCaseSources(productDir, opts.newFolder) : savedCaseSources(productDir, opts.only);
-  console.log(`${productKey}: capturing ${sources.length} case(s) from Spark`);
-  const captured = await captureCases({ productDir, product, logic, config, sources, call: sparkFetch(config.tenant, key), log: (l) => console.log(`  ${l}`) });
-  for (const c of captured) for (const n of c.notes) console.warn(`  ${c.name}: Spark ${n}`);
+  console.log(`${productKey}: capturing ${sources.length} case(s) through ${access.url}`);
+  const captured = await captureCases({ productDir, product, logic, config, sources, call: portalFetch(access), log: (l) => console.log(`  ${l}`) });
+  for (const c of captured) for (const n of c.notes) console.warn(`  ${c.name}: Coherent ${n}`);
   writeCaptured(productDir, captured);
   const versions = new Set(captured.flatMap((c) => (c.fixture.answers ? Object.values(c.fixture.answers as Record<string, { responseMeta: { version: unknown } }>) : [c.fixture as { responseMeta: { version: unknown } }]).map((a) => String(a.responseMeta.version))));
   console.log(`${productKey}: wrote ${captured.length} saved case(s); workbook version ${[...versions].join(", ")}`);
