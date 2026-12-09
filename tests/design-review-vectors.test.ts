@@ -20,14 +20,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DESIGN_WORKBOOK_VERSION } from "../src/design.ts";
-import { caseFor, conditionMatches, placeholderOutputs, type Condition, type PlaceholderRules } from "../src/placeholders.ts";
+import { DESIGN_WORKBOOK_VERSION, SAMPLE_WORKBOOK_VERSION } from "../src/design.ts";
+import { caseFor, conditionMatches, placeholderOutputs, sampleOutputs, type Condition, type PlaceholderRules } from "../src/placeholders.ts";
 import { fillRevealedSamples, loadReviewExport, reviewJson, reviewProblems, type ReviewFileV1, type ReviewTarget } from "../src/review.ts";
 import { kitRoot } from "./helpers.ts";
 import { sampleDir } from "./sample-product.ts";
 
 /** SHA-256 of the vector file. Change it only with the file. */
-const VECTORS_SHA256 = "d2ea8b21c9ef02974a504935126a1497937ea968c9ad5b639ac56f6522a2ad27";
+const VECTORS_SHA256 = "ff81a481433c00dc8ca8830aa709ffe560ee4cd52e89f29848da1f2a8dd15354";
 
 interface Vectors {
   vectorsVersion: number;
@@ -35,7 +35,9 @@ interface Vectors {
   conditions: { name: string; condition: Condition; request: unknown; expect: boolean }[];
   caseFor: { name: string; bases: { when: Condition; case: string }[]; defaultCase: string; request: unknown; expect: string }[];
   sampleFill: { name: string; review: Pick<ReviewFileV1, "sections" | "inputs">; before: Record<string, unknown>; after: Record<string, unknown>; expect: { request: Record<string, unknown>; filled: string[] } }[];
+  samples: { name: string; outputs: Record<string, unknown>; rules: PlaceholderRules; request: unknown; run: string | null; expect?: Record<string, unknown>; error?: string }[];
   designWorkbookVersion: string;
+  sampleWorkbookVersion: string;
   readerFiles: { name: string; file: unknown; accept: boolean; errorIncludes?: string }[];
 }
 
@@ -82,7 +84,7 @@ function permissiveTarget(file: unknown): ReviewTarget {
 describe("the shared design-review vectors", () => {
   it("are version 1, with every list the kit runs", () => {
     expect(vectors.vectorsVersion).toBe(1);
-    for (const list of ["placeholders", "conditions", "caseFor", "sampleFill", "readerFiles"] as const) expect(vectors[list].length, list).toBeGreaterThan(0);
+    for (const list of ["placeholders", "samples", "conditions", "caseFor", "sampleFill", "readerFiles"] as const) expect(vectors[list].length, list).toBeGreaterThan(0);
   });
 
   it("are the pinned file (VECTORS_SHA256), with no real product's review.json", () => {
@@ -92,6 +94,10 @@ describe("the shared design-review vectors", () => {
 
   it("name the kit's design-mode workbook version", () => {
     expect(vectors.designWorkbookVersion).toBe(DESIGN_WORKBOOK_VERSION);
+  });
+
+  it("name the kit's sample-mode workbook version", () => {
+    expect(vectors.sampleWorkbookVersion).toBe(SAMPLE_WORKBOOK_VERSION);
   });
 
   describe.each(vectors.readerFiles.filter((v) => !v.accept))("readerFiles the portal refuses: $name", (v) => {
@@ -115,6 +121,14 @@ describe("the shared design-review vectors", () => {
   describe.each(vectors.placeholders)("placeholderOutputs: $name", (v) => {
     it(v.error === undefined ? "gives the expected outputs" : "refuses the rules", () => {
       const run = () => placeholderOutputs(v.outputs, v.rules, v.request, v.run);
+      if (v.error !== undefined) expect(run).toThrow(v.error);
+      else expect(run()).toEqual(v.expect);
+    });
+  });
+
+  describe.each(vectors.samples)("sampleOutputs: $name", (v) => {
+    it(v.error === undefined ? "gives the expected outputs" : "refuses the rules", () => {
+      const run = () => sampleOutputs(v.outputs, v.rules, v.request, v.run);
       if (v.error !== undefined) expect(run).toThrow(v.error);
       else expect(run()).toEqual(v.expect);
     });

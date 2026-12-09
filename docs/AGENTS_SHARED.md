@@ -128,6 +128,10 @@ By default a JSON caller gets Coherent's response as sent plus a small
 - Made-up people and cases only: never real client data, customer or agent
   names, or policy numbers. Use ordinary sample names, and never name a
   case, person or record after an AI or an assistant.
+- The PDF workbench shows a saved case's numbers when a reviewer turns on
+  "Show sample values" (`sampleValues` in `review.ts`). Capture saved cases
+  with realistic inputs (a typical premium, age and allocation), so the
+  numbers reviewers see look like a real illustration.
 - Saved cases are captured from Coherent's test environment and kept as
   captured, every output included
   (`npx --no-install illustrations capture`). Never edit or round a captured

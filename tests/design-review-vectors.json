@@ -1,6 +1,7 @@
 {
   "vectorsVersion": 1,
   "designWorkbookVersion": "design",
+  "sampleWorkbookVersion": "sample",
   "placeholders": [
     {
       "name": "V1 contract 1 blanks numbers, keeps listed columns and strings, applies set",
@@ -727,6 +728,132 @@
       "expect": {
         "A": 0
       }
+    }
+  ],
+  "samples": [
+    {
+      "name": "S1 keeps every number and applies set",
+      "outputs": {
+        "Rate": 0.045,
+        "Label": "Guaranteed",
+        "Ledger": [
+          {
+            "Year": 1,
+            "Value": 1045.5
+          },
+          {
+            "Year": 2,
+            "Value": 1093.1
+          }
+        ]
+      },
+      "rules": {
+        "keepColumns": {
+          "Ledger": [
+            "Year"
+          ]
+        },
+        "set": [
+          {
+            "output": "Rate",
+            "value": 0.05
+          }
+        ]
+      },
+      "request": {
+        "ProductCode": "A"
+      },
+      "run": null,
+      "expect": {
+        "Rate": 0.05,
+        "Label": "Guaranteed",
+        "Ledger": [
+          {
+            "Year": 1,
+            "Value": 1045.5
+          },
+          {
+            "Year": 2,
+            "Value": 1093.1
+          }
+        ]
+      }
+    },
+    {
+      "name": "S2 contract 2 with when and run, table rule",
+      "outputs": {
+        "Ledger": [
+          {
+            "Seg": "A",
+            "Rate": 0.03
+          },
+          {
+            "Seg": "B",
+            "Rate": 0.04
+          }
+        ]
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "when": {
+              "field": "Bonus",
+              "equals": true
+            },
+            "run": "current",
+            "output": "Ledger",
+            "match": {
+              "Seg": "B"
+            },
+            "column": "Rate",
+            "value": 0.07
+          },
+          {
+            "run": "guaranteed",
+            "output": "Ledger",
+            "match": {
+              "Seg": "A"
+            },
+            "column": "Rate",
+            "value": 0.01
+          }
+        ]
+      },
+      "request": {
+        "Bonus": true
+      },
+      "run": "current",
+      "expect": {
+        "Ledger": [
+          {
+            "Seg": "A",
+            "Rate": 0.03
+          },
+          {
+            "Seg": "B",
+            "Rate": 0.07
+          }
+        ]
+      }
+    },
+    {
+      "name": "S3 a rule naming an absent output is an error",
+      "outputs": {
+        "Rate": 0.045
+      },
+      "rules": {
+        "keepColumns": {},
+        "set": [
+          {
+            "output": "Missing",
+            "value": 1
+          }
+        ]
+      },
+      "request": {},
+      "run": null,
+      "error": "placeholder: no output Missing"
     }
   ],
   "conditions": [

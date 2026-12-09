@@ -12,7 +12,7 @@
    Build-time and portal code only: never bundled into logic.mjs. */
 
 import type { Answer, Context } from "./types.ts";
-import { DESIGN_WORKBOOK_VERSION } from "./design.ts";
+import { DESIGN_WORKBOOK_VERSION, SAMPLE_WORKBOOK_VERSION } from "./design.ts";
 
 export type Scalar = string | number | boolean | null;
 
@@ -88,6 +88,19 @@ export function placeholderOutputs(outputs: Record<string, unknown>, rules: Plac
     if (keep.includes("*")) continue;
     out[name] = blankValue(out[name], keep, blankTo);
   }
+  return applySetRules(out, rules, request, runName);
+}
+
+/** Sample mode's outputs (docs/WORKBENCH.md, "Sample values"): the saved
+ *  case's captured outputs, unblanked, with the `set` rules applied, so
+ *  the pages branch for the request as in design mode. Throws as
+ *  placeholderOutputs does. */
+export function sampleOutputs(outputs: Record<string, unknown>, rules: PlaceholderRules, request: unknown, runName: string | null): Record<string, unknown> {
+  return applySetRules(JSON.parse(JSON.stringify(outputs)) as Record<string, unknown>, rules, request, runName);
+}
+
+/** Applies the `set` rules to a copy of the outputs, in place. */
+function applySetRules(out: Record<string, unknown>, rules: PlaceholderRules, request: unknown, runName: string | null): Record<string, unknown> {
   for (const rule of rules.set) {
     if (rule.when !== undefined && !conditionMatches(rule.when, request)) continue;
     if (rule.run !== undefined && rule.run !== runName) continue;
@@ -118,6 +131,24 @@ export function caseFor(review: { bases: { when: Condition; case: string }[]; de
  *  the context shape gets (workbook version "design"). */
 export function designOutputs1(outputs: Record<string, unknown>, rules: PlaceholderRules, request: unknown, preparedOn: string, blankTo = 0): { outputs: Record<string, unknown>; context: Context } {
   return { outputs: placeholderOutputs(outputs, rules, request, null, blankTo), context: { preparedOn, workbookVersion: DESIGN_WORKBOOK_VERSION } };
+}
+
+/** Sample-mode input for runtime contract 1: sampleOutputs and the
+ *  workbook version "sample". */
+export function sampleOutputs1(outputs: Record<string, unknown>, rules: PlaceholderRules, request: unknown, preparedOn: string): { outputs: Record<string, unknown>; context: Context } {
+  return { outputs: sampleOutputs(outputs, rules, request, null), context: { preparedOn, workbookVersion: SAMPLE_WORKBOOK_VERSION } };
+}
+
+/** Sample-mode answers for runtime contract 2: each run's sampleOutputs,
+ *  with workbook version "sample". */
+export function sampleAnswers2(answers: Record<string, { outputs: Record<string, unknown> }>, runOrder: readonly string[], rules: PlaceholderRules, request: unknown): Record<string, Answer> {
+  const out: Record<string, Answer> = {};
+  for (const run of runOrder) {
+    const a = answers[run];
+    if (!a) throw new Error(`placeholder: the base case has no answer for run ${run}`);
+    out[run] = { outputs: sampleOutputs(a.outputs, rules, request, run), workbookVersion: SAMPLE_WORKBOOK_VERSION };
+  }
+  return out;
 }
 
 /** Design-mode answers for runtime contract 2, in the given run order:

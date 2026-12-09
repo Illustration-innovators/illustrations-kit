@@ -62,7 +62,9 @@
 
 // The design preview mark: a light line of text, placed (it takes no
 // room), printed only when the model's document.designPreview is true,
-// which shape sets only in design mode.
+// which shape sets only in design and sample mode. In sample mode
+// (document.samplePreview) it says the values are hypothetical.
 #let design-mark(m, size: 9pt, fill: rgb("#B4B4B4")) = if m.document.at("designPreview", default: false) == true {
-  text(size: size, weight: 600, fill: fill, tracking: 0.04em)[Design preview: values are not calculated]
+  let label = if m.document.at("samplePreview", default: false) == true [Sample values: hypothetical, not calculated] else [Design preview: values are not calculated]
+  text(size: size, weight: 600, fill: fill, tracking: 0.04em, label)
 }
