@@ -49,13 +49,15 @@ export async function designCaseSuite(repoRoot: string, productKey: string, opti
   } catch (error) {
     buildError = error;
   }
-  const own = (name: string) => models.find((m) => m.name === name && m.base === name)!.model;
+  const own = (name: string) => models.find((m) => m.name === name && m.base === name && !m.sample)!.model;
+  const ownSample = (name: string) => models.find((m) => m.name === name && m.base === name && m.sample)?.model;
   const label = (m: DesignModel) => (m.base === m.name ? m.name : `${m.name} on ${m.base}`);
 
   describe(`${productKey}: design mode`, () => {
     it("passes the build's design checks for every saved case, on its own and on its base case's answers (designModelsFor)", () => {
       expect(buildError instanceof Error ? buildError.message : buildError).toBeNull();
-      expect(models.filter((m) => m.base === m.name).map((m) => m.name)).toEqual(cases);
+      expect(models.filter((m) => m.base === m.name && !m.sample).map((m) => m.name)).toEqual(cases);
+      if (review.sampleValues) expect(models.filter((m) => m.base === m.name && m.sample).map((m) => m.name)).toEqual(cases);
     });
 
     it("carries lib/review.typ exactly as the installed kit's (npx --no-install illustrations copy-typst)", () => {
@@ -77,7 +79,8 @@ export async function designCaseSuite(repoRoot: string, productKey: string, opti
 
     describe.each(cases)("case %s", (name) => {
       const real = () => JSON.parse(caseModelText(productDir, name)) as Model;
-      const renders = () => models.filter((m) => m.name === name);
+      const renders = () => models.filter((m) => m.name === name && !m.sample);
+      const samples = () => models.filter((m) => m.name === name && m.sample);
 
       it("marks the model as a design preview, and the real model not", () => {
         expect((own(name).document as Record<string, unknown>).designPreview).toBe(true);
@@ -91,6 +94,17 @@ export async function designCaseSuite(repoRoot: string, productKey: string, opti
       it("keeps the request's values", () => {
         const values = (m: Model) => numsOf(m).filter(({ num }) => num.source.kind === "request").map(({ path, num }) => `${path} ${num.display}`);
         for (const m of renders()) expect(values(m.model), label(m)).toEqual(values(real()));
+      });
+
+      it.runIf(review.sampleValues === true)("in sample mode keeps the request's values and the real answer's element IDs, and prints the base case's numbers", () => {
+        const values = (m: Model) => numsOf(m).filter(({ num }) => num.source.kind === "request").map(({ path, num }) => `${path} ${num.display}`);
+        const realIds = reviewElements(doc, caseModelText(productDir, name));
+        for (const m of samples()) {
+          expect(values(m.model), label(m)).toEqual(values(real()));
+          expect(elementIdDifference(reviewElements(doc, jsonText(m.model)).map((e) => e.id), realIds.map((e) => e.id)), label(m)).toBeNull();
+        }
+        const own = ownSample(name)!;
+        expect(designBlankProblems(own, review).length, "sample mode prints the numbers").toBeGreaterThan(0);
       });
 
       it("has the real answer's page structure on its own and on its base case's answers: the same element IDs, unique in each render", () => {
@@ -109,6 +123,11 @@ export async function designCaseSuite(repoRoot: string, productKey: string, opti
         const result = await checkDesignPrint(repoRoot, product, review, own(name), real(name));
         expect(result.problems).toEqual([]);
         expect(result.pageCount).toBe(((own(name).document as { pages?: string[] }).pages ?? []).length || result.pageCount);
+      });
+
+      it.runIf(review.sampleValues === true)("prints sample values with the sample mark on every page and the real render's element IDs", async () => {
+        const result = await checkDesignPrint(repoRoot, product, review, ownSample(name)!, real(name), { sample: true });
+        expect(result.problems).toEqual([]);
       });
     });
 

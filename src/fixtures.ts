@@ -24,7 +24,7 @@
 
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { designAnswers2, designOutputs1, type PlaceholderRules } from "./placeholders.ts";
+import { designAnswers2, designOutputs1, sampleAnswers2, sampleOutputs1, type PlaceholderRules } from "./placeholders.ts";
 import { own, runOrderOf, runtimeContractOf } from "./runs.ts";
 import type { Answer, AnyLogic, AnyProductDefinition, Context, Context2, Logic, Logic2, Model, ProductDefinition2 } from "./types.ts";
 import { isObject } from "./json.ts";
@@ -335,6 +335,8 @@ export function approveFixtures(
 export interface DesignCaseOptions {
   base?: string;
   blankTo?: number;
+  /** Sample mode: the answers unblanked, workbook version "sample". */
+  sample?: boolean;
 }
 
 /** The model of a saved case in design mode (src/placeholders.ts): the
@@ -367,7 +369,8 @@ export function runDesignCase(
     if (!prepared.ok) throw new Error(`Case ${name}: prepare reported problems: ${prepared.problems.map((x) => `${x.field}: ${x.message}`).join("; ")}`);
     const runProblems = preparedRunsProblems(p, operation, prepared.runs);
     if (runProblems.length) throw new Error(`Case ${name}: ${runProblems.join("; ")}`);
-    return JSON.parse(JSON.stringify(op.shape(designAnswers2(answers, runOrder, rules, request, blankTo), request, context))) as Model;
+    const shaped = options.sample ? sampleAnswers2(answers, runOrder, rules, request) : designAnswers2(answers, runOrder, rules, request, blankTo);
+    return JSON.parse(JSON.stringify(op.shape(shaped, request, context))) as Model;
   }
   if (logic.runtimeContract !== 1) throw new Error("The product declares runtime contract 1 but its logic is not contract 1");
   const request = loadCase(productDir, name).request;
@@ -376,6 +379,6 @@ export function runDesignCase(
   if (!op) throw new Error(`The logic has no operation "${operation}"`);
   const prepared = op.prepare(request, { preparedOn, workbookVersion: null });
   if (!prepared.ok) throw new Error(`Case ${name}: prepare reported problems: ${prepared.problems.map((x) => `${x.field}: ${x.message}`).join("; ")}`);
-  const design = designOutputs1(outputs as Record<string, unknown>, rules, request, preparedOn, blankTo);
+  const design = options.sample ? sampleOutputs1(outputs as Record<string, unknown>, rules, request, preparedOn) : designOutputs1(outputs as Record<string, unknown>, rules, request, preparedOn, blankTo);
   return JSON.parse(JSON.stringify(op.shape(design.outputs, request, design.context))) as Model;
 }

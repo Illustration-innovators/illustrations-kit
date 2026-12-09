@@ -81,6 +81,13 @@ work: the approved models (`fixtures/<case>.model.json`) must not change.
 8. **Docs.** The product's `docs/MODEL.md` ("Design mode": what is blank,
    what is rebuilt and its derivation) and `docs/PAGES.md` ("Design mode"
    and "Element IDs").
+9. **Sample values (optional).** `sampleValues: true` in `review.ts`, and
+   in `shape`: `isSamplePreview` turns off the blanking, passes
+   `{ keepValues: true }` to `designLedgerRows` and sets
+   `document.samplePreview: true` (and in the model schema). The workbench
+   then offers "Show sample values" in design mode. The saved cases'
+   numbers are what reviewers see, so keep them realistic
+   (`docs/FORMAT.md`, "Sample values").
 
 (`...` is `@illustrata/illustrations-kit`.)
 
@@ -100,6 +107,7 @@ render prints needs a new `reviewVersion` and a portal that reads it.
 | every revealed input has a sample `prepare` accepts | `revealProblems`, the build | no |
 | for every saved case, on its own and on its base case's answers: model checks, `designPreview`, workbook figures blank, nothing printed that follows a blanked value (the trace), the real answer's years and ages | `designModelsFor`, the build | no |
 | the same renders have the real render's element IDs, in order, each used once, and print with blanks and the mark on every page | `checkDesignPrints` (`src/design-check.ts`) in `npx --no-install illustrations build-release`; `designCaseSuite` in `npm test` | yes |
+| with `sampleValues`: every saved case in sample mode, on its own and on its base case's answers: model checks, `designPreview` and `samplePreview`, the real answer's years, ages and element IDs, and the sample mark on every page | `designModelsFor`, `checkDesignPrints`, `designCaseSuite` | the print, yes |
 | the kit's placeholder rules, conditions, base choice and sample fill match the portal's | the kit's own tests, on a vector file shared with the portal | no |
 | every product with `review.ts` runs the design suite, and its `lib/review.typ` is the kit's | `npx --no-install illustrations doctor` | no |
 

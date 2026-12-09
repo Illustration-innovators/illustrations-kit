@@ -112,6 +112,13 @@ export interface ReviewFileV1 {
   /** Used when no `bases` entry matches. */
   defaultCase: string;
   placeholder: PlaceholderRules;
+  /** The portal may offer "Show sample values" in design mode: shape runs
+   *  on the saved case's numbers, unblanked, with the workbook version
+   *  "sample" (src/design.ts, isSamplePreview). Set only when the
+   *  product's shape handles sample mode and its pages print the sample
+   *  mark (lib/review.typ design-mark). Within version 1: it changes no
+   *  design render, and an older portal ignores it. */
+  sampleValues?: true;
 }
 
 /** What review.ts exports. */
@@ -300,8 +307,9 @@ export function fillRevealedSamples(review: ReviewFileV1, before: Record<string,
  *  it can be written as review.json. */
 export function reviewProblems(review: unknown, target: ReviewTarget): string[] {
   if (!isPlainObject(review)) return ["review must be an object"];
-  const out = keyProblems("review", review, ["reviewVersion", "document", "operation", "sections", "inputs", "bases", "defaultCase", "placeholder"], ["groups"]);
+  const out = keyProblems("review", review, ["reviewVersion", "document", "operation", "sections", "inputs", "bases", "defaultCase", "placeholder"], ["groups", "sampleValues"]);
   if (review.reviewVersion !== 1) out.push("review.reviewVersion must be 1");
+  if (Object.hasOwn(review, "sampleValues") && review.sampleValues !== true) out.push("review.sampleValues must be true when present");
   out.push(...lengthProblem("review.document", review.document, L.nameMax), ...lengthProblem("review.operation", review.operation, L.nameMax));
   if (typeof review.document !== "string" || !target.documents.includes(review.document)) {
     out.push(`review.document ${JSON.stringify(review.document)} is not a declared document (${target.documents.join(", ") || "none"})`);
@@ -502,6 +510,6 @@ export function reviewJson(review: ReviewFileV1): ReviewFileV1 {
       bases: copy.bases.map((b) => pick(b, ["when", "case"])),
       placeholder: { keepColumns: copy.placeholder.keepColumns, set: copy.placeholder.set.map((r) => pick(r, ["when", "run", "output", "match", "column", "value"])) },
     },
-    ["reviewVersion", "document", "operation", "sections", "inputs", "groups", "bases", "defaultCase", "placeholder"],
+    ["reviewVersion", "document", "operation", "sections", "inputs", "groups", "bases", "defaultCase", "placeholder", "sampleValues"],
   );
 }

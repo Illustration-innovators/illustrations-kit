@@ -1047,6 +1047,8 @@ export interface DesignModel {
   name: string;
   base: string;
   model: Model;
+  /** Sample mode (review.sampleValues): the numbers unblanked. */
+  sample?: true;
 }
 
 /** The number the build's trace blanks to instead of 0
@@ -1107,9 +1109,34 @@ export function designModelsFor(product: AnyProductDefinition, logic: AnyLogic, 
       problems.push(...designStructureProblems(model, real, review));
       if (problems.length) throw new Error(`${where}: the model fails its checks:\n${problems.join("\n")}`);
       out.push({ name, base, model });
+      if (review.sampleValues === true) out.push({ name, base, model: sampleModelFor(product, logic, operation, productDir, name, base, preparedOn, review, real, where), sample: true });
     }
   }
   return out;
+}
+
+/** A saved case's sample-mode model (review.sampleValues), checked: the
+ *  model checks, document.designPreview and document.samplePreview true,
+ *  and the real answer's structure (designStructureProblems). Its numbers
+ *  are the base case's, so nothing is checked as blank. */
+function sampleModelFor(product: AnyProductDefinition, logic: AnyLogic, operation: string, productDir: string, name: string, base: string, preparedOn: string, review: ReviewFileV1, real: Model, where: string): Model {
+  const at = `${where}, sample mode`;
+  let model: Model;
+  try {
+    model = runDesignCase(product, logic, operation, productDir, name, preparedOn, review.placeholder, { base, sample: true });
+  } catch (error) {
+    throw new Error(`${at}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const op = own<{ modelSchema: Record<string, unknown> }>(product.operations, operation)!;
+  const problems = [
+    ...checkModel(product, operation, model).map((p) => `${p.path}: ${p.message}`),
+    ...validateSchema(op.modelSchema, model).map((p) => `${p.path}: ${p.message}`),
+  ];
+  const doc = (model as { document?: unknown }).document;
+  if (!isObject(doc) || doc.designPreview !== true || doc.samplePreview !== true) problems.push("document.designPreview and document.samplePreview must be true in sample mode (the pages print the sample mark from them)");
+  problems.push(...designStructureProblems(model, real, review));
+  if (problems.length) throw new Error(`${at}: the model fails its checks:\n${problems.join("\n")}`);
+  return model;
 }
 
 /** Every Num in a value, with its path. */

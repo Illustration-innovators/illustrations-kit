@@ -4,9 +4,9 @@
    (design-review-vectors.test.ts), which the portal tests too. */
 
 import { describe, expect, it } from "vitest";
-import { DESIGN_WORKBOOK_VERSION, designLedgerRows, isDesignPreview } from "../src/design.ts";
+import { DESIGN_WORKBOOK_VERSION, SAMPLE_WORKBOOK_VERSION, designLedgerRows, isDesignPreview, isSamplePreview } from "../src/design.ts";
 import { BLANK_DISPLAY, blank, blankLabel, format, numBuilders } from "../src/num.ts";
-import { caseFor, conditionMatches, designAnswers2, designOutputs1, placeholderOutputs, type PlaceholderRules } from "../src/placeholders.ts";
+import { caseFor, conditionMatches, designAnswers2, designOutputs1, placeholderOutputs, sampleAnswers2, sampleOutputs, sampleOutputs1, type PlaceholderRules } from "../src/placeholders.ts";
 
 const V2 = {
   outputs: {
@@ -138,6 +138,22 @@ describe("design mode in shape", () => {
     expect(placeholderOutputs({ Rate: 0.05, T: [{ Year: 1, v: 2 }] }, { keepColumns: { T: ["Year"] }, set: [] }, {}, null, 7)).toEqual({ Rate: 7, T: [{ Year: 1, v: 7 }] });
     expect(designOutputs1({ Rate: 0.05 }, { keepColumns: {}, set: [{ output: "Rate", value: 0 }] }, {}, "2026-11-23", 7).outputs).toEqual({ Rate: 0 });
   });
+  it("sample mode keeps the numbers, applies set, and reports the workbook version \"sample\"", () => {
+    const rules: PlaceholderRules = { keepColumns: { T: ["Year"] }, set: [{ output: "Rate", value: 0.07 }] };
+    const outputs = { Rate: 0.05, T: [{ Year: 1, v: 2 }] };
+    expect(sampleOutputs(outputs, rules, {}, null)).toEqual({ Rate: 0.07, T: [{ Year: 1, v: 2 }] });
+    expect(outputs.Rate).toBe(0.05);
+    const one = sampleOutputs1(outputs, rules, {}, "2026-11-23");
+    expect(one.context).toEqual({ preparedOn: "2026-11-23", workbookVersion: SAMPLE_WORKBOOK_VERSION });
+    expect(isDesignPreview(one.context)).toBe(true);
+    expect(isSamplePreview(one.context)).toBe(true);
+    const answers = sampleAnswers2({ current: { outputs: V2.outputs }, guaranteed: { outputs: V2.outputs } }, ["current", "guaranteed"], V2.rules, V2.request);
+    expect(answers.current!.workbookVersion).toBe("sample");
+    expect(isDesignPreview(answers)).toBe(true);
+    expect(isSamplePreview(answers)).toBe(true);
+    expect(isSamplePreview(designAnswers2({ current: { outputs: V2.outputs } }, ["current"], V2.rules, V2.request))).toBe(false);
+    expect(() => sampleAnswers2({ current: { outputs: V2.outputs } }, ["current", "rates"], V2.rules, V2.request)).toThrow("no answer for run rates");
+  });
   it("isDesignPreview is false for real contexts and answers", () => {
     expect(isDesignPreview({ preparedOn: "2026-11-23", workbookVersion: "0.9.0" })).toBe(false);
     expect(isDesignPreview({ preparedOn: "2026-11-23", workbookVersion: null })).toBe(false);
@@ -169,6 +185,12 @@ describe("designLedgerRows: a ledger's rows for the request's issue age", () => 
     const rows = designLedgerRows(base, columns, 70);
     expect(rows.every((r) => r.Value === 0 && r.Note === "n")).toBe(true);
     expect(base[1]).toEqual({ Year: 1, Age: 26, Value: 0, Note: "n" });
+  });
+  it("with keepValues (sample mode) each row keeps its own base row's other columns", () => {
+    const valued = base.map((r, i) => ({ ...r, Value: i * 100 }));
+    const rows = designLedgerRows(valued, columns, 82, { keepValues: true });
+    expect(rows.map((r) => `${String(r.Year)}/${r.Age}/${r.Value}`).join(",")).toBe("Issue/82/0,1/83/100,2/84/200,3/85/300,10/92/400,Maturity/95/700");
+    expect(designLedgerRows(valued, columns, 82).every((r) => r.Value === 0)).toBe(true);
   });
   it("refuses rows with no issue or maturity row", () => {
     expect(() => designLedgerRows(base.slice(1), columns, 60)).toThrow(/no Issue or Maturity row/);

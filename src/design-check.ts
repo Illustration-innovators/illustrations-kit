@@ -29,6 +29,9 @@ import type { AnyProductDefinition, Model } from "./types.ts";
 /** The words the design preview mark prints on every page. */
 export const DESIGN_MARK = "Design preview: values are not calculated";
 
+/** The words the mark prints on every page in sample mode. */
+export const SAMPLE_MARK = "Sample values: hypothetical, not calculated";
+
 /** The element IDs two renders differ by, for a message: the first place
  *  they part, and what each has that the other lacks. */
 export function elementIdDifference(design: readonly string[], real: readonly string[]): string | null {
@@ -52,7 +55,9 @@ export async function checkDesignPrint(
   review: ReviewFileV1,
   model: Model,
   real?: Model,
+  options: { sample?: boolean } = {},
 ): Promise<{ problems: string[]; pageCount: number; elements: number }> {
+  const mark = options.sample ? SAMPLE_MARK : DESIGN_MARK;
   const doc = documentOf(repoRoot, product, review.document);
   const text = jsonText(model);
   const problems: string[] = [];
@@ -60,9 +65,9 @@ export async function checkDesignPrint(
   try {
     const { pageCount: count, pages } = await pdfText(await printModelBytes(doc, text));
     pageCount = count;
-    if (!pages.some((p) => p.includes(BLANK_DISPLAY))) problems.push(`no page prints a blank (${BLANK_DISPLAY})`);
+    if (!options.sample && !pages.some((p) => p.includes(BLANK_DISPLAY))) problems.push(`no page prints a blank (${BLANK_DISPLAY})`);
     pages.forEach((p, i) => {
-      if (!p.replace(/\s+/g, " ").includes(DESIGN_MARK)) problems.push(`page ${i + 1} has no "${DESIGN_MARK}" mark`);
+      if (!p.replace(/\s+/g, " ").includes(mark)) problems.push(`page ${i + 1} has no "${mark}" mark`);
     });
   } catch (error) {
     problems.push(`the print failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -83,9 +88,9 @@ export async function checkDesignPrint(
 export async function checkDesignPrints(repoRoot: string, product: AnyProductDefinition, review: ReviewFileV1, models: DesignModel[], productDir: string): Promise<string[]> {
   const failures: string[] = [];
   const summary: string[] = [];
-  for (const { name, base, model } of models) {
-    const label = base === name ? name : `${name} on ${base}`;
-    const result = await checkDesignPrint(repoRoot, product, review, model, readGolden(productDir, name) as Model);
+  for (const { name, base, model, sample } of models) {
+    const label = `${base === name ? name : `${name} on ${base}`}${sample ? " (sample values)" : ""}`;
+    const result = await checkDesignPrint(repoRoot, product, review, model, readGolden(productDir, name) as Model, { sample: sample === true });
     if (result.problems.length) failures.push(`case ${label}:\n  ${result.problems.join("\n  ")}`);
     else summary.push(`${label} (${result.pageCount} pages, ${result.elements} elements)`);
   }

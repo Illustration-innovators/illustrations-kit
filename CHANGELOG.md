@@ -1,5 +1,11 @@
 # @illustrata/illustrations-kit
 
+## 0.3.0
+
+### Minor Changes
+
+- Breaking (release IDs): sample values for the PDF workbench. A product's `review.ts` may set `sampleValues: true`; the portal can then render design mode with the base case's numbers kept (workbook version `"sample"`). New: `SAMPLE_WORKBOOK_VERSION` and `isSamplePreview` in `/design`, `designLedgerRows(..., { keepValues })`, `sampleOutputs`, `sampleOutputs1` and `sampleAnswers2` in `/placeholders`. `isDesignPreview` is also true in sample mode. `lib/review.typ`'s `design-mark` prints "Sample values: hypothetical, not calculated" when `document.samplePreview` is set; copy it with `copy-typst`. The build and `designCaseSuite` check every saved case in sample mode for products that opt in. Every release ID changes (the bundled `design` module and `review.typ` changed); products that do not opt in print exactly as before. Portal first: the platform must accept `sampleValues` in `review.json` and the `"sample"` workbook version (the PDF Workbench sample values change) on staging before a product publishes a release that sets it.
+
 ## 0.2.0
 
 ### Minor Changes

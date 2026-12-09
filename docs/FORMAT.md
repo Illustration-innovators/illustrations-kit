@@ -835,3 +835,34 @@ printed the same models. A product whose design mode fails cannot be built.
 
 To look at a case in design mode:
 `npx --no-install illustrations print <product> <case> --design --png /tmp/pages`.
+
+### Sample values
+
+Blank pages hide what a chart or table will look like. A product whose
+`review.ts` sets `sampleValues: true` lets the workbench show the base
+case's captured numbers instead ("Show sample values" in design mode,
+offered only where the product has no calculation connected). The numbers
+are a saved example's, so they do not follow the request; the structure
+still does.
+
+The portal then sends the workbook version `"sample"` (reserved, like
+`"design"`) and the base case's outputs unblanked, with the `set` rules
+applied (`sampleOutputs` in `@illustrata/illustrations-kit/placeholders`;
+the portal's copy is checked against the shared vectors' `samples`).
+`isDesignPreview` is true for both versions; `isSamplePreview` only for
+`"sample"`. In sample mode `shape`:
+
+- rebuilds the structure as in design mode, with
+  `designLedgerRows(rows, columns, issueAge, { keepValues: true })` so each
+  rebuilt row keeps its base row's numbers;
+- prints numbers as they are (no `blank` or `blankLabel`);
+- sets `document.designPreview` and `document.samplePreview` to `true`
+  (both in the model schema). `design-mark` in `lib/review.typ` then
+  prints "Sample values: hypothetical, not calculated" on every page.
+
+The build checks every saved case in sample mode too, on its own and on its
+base case's answers: the model checks, both flags, and the real answer's
+years, ages and element IDs; the print check requires the sample mark on
+every page. `sampleValues` is optional within `reviewVersion` 1: it changes
+no design render, and an older portal ignores it. Because the numbers are
+shown, a client's saved cases should hold realistic figures.
