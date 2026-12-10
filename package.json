@@ -1,6 +1,6 @@
 {
   "name": "@illustrata/illustrations-kit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Build, check, print and publish illustration releases for the Illustrata portal.",
   "license": "UNLICENSED",
   "type": "module",
@@ -39,6 +39,10 @@
     "./placeholders": {
       "types": "./dist/placeholders.d.ts",
       "default": "./dist/placeholders.js"
+    },
+    "./trace": {
+      "types": "./dist/trace.d.ts",
+      "default": "./dist/trace.js"
     },
     "./testing": {
       "types": "./dist/testing.d.ts",
