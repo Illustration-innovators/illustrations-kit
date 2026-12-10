@@ -898,6 +898,15 @@ const trace: NonNullable<Review["trace"]> = [
 - `note` is shown with the element (how a value is worked out, what a
   banner means). Keep `ref` a field, output or declaration name where there
   is one.
+- Text and plain values take the rule's `ref`, and the portal looks an
+  `output` ref up in the logged answer as written. A rule whose `ref` names
+  a whole table (`ref: "Ledger"`) and also reaches a text value, such as a
+  row's year label, shows that whole table as the label's source. Point such
+  a rule only at the numbers, which name their own cells, or give the text
+  its own rule; say in `note` where a label comes from.
+- One rule applies to an element, so every text value an element prints
+  shares that rule's `ref`. Keep it short (`Owner_*, Agent_* fields`), since
+  the portal shows it on each value, and put exact field names in `note`.
 
 An element no rule matches is template text. The build validates the rules
 (`traceProblems`, limits in `TRACE_LIMITS`); `designCaseSuite` runs every
