@@ -88,6 +88,10 @@ work: the approved models (`fixtures/<case>.model.json`) must not change.
    then offers "Show sample values" in design mode. The saved cases'
    numbers are what reviewers see, so keep them realistic
    (`docs/FORMAT.md`, "Sample values").
+10. **Trace map (optional).** `trace` in `review.ts`: which model values
+   each element prints, for the portal's PDF trace of logged calls
+   (`docs/FORMAT.md`, "Trace map"). Row-level rules are enough: the trace
+   lists every value in the row.
 
 (`...` is `@illustrata/illustrations-kit`.)
 
@@ -108,7 +112,9 @@ render prints needs a new `reviewVersion` and a portal that reads it.
 | for every saved case, on its own and on its base case's answers: model checks, `designPreview`, workbook figures blank, nothing printed that follows a blanked value (the trace), the real answer's years and ages | `designModelsFor`, the build | no |
 | the same renders have the real render's element IDs, in order, each used once, and print with blanks and the mark on every page | `checkDesignPrints` (`src/design-check.ts`) in `npx --no-install illustrations build-release`; `designCaseSuite` in `npm test` | yes |
 | with `sampleValues`: every saved case in sample mode, on its own and on its base case's answers: model checks, `designPreview` and `samplePreview`, the real answer's years, ages and element IDs, and the sample mark on every page | `designModelsFor`, `checkDesignPrints`, `designCaseSuite` | the print, yes |
+| with `trace`: the rules are valid; on every saved case each rule matches an element and reaches a value | `traceProblems` in the build; `traceCoverage` in `designCaseSuite` | no |
 | the kit's placeholder rules, conditions, base choice and sample fill match the portal's | the kit's own tests, on a vector file shared with the portal | no |
+| the kit's trace resolver matches the portal's | the kit's own tests, on `tests/trace-vectors.json` shared with the portal | no |
 | every product with `review.ts` runs the design suite, and its `lib/review.typ` is the kit's | `npx --no-install illustrations doctor` | no |
 
 The publish job has no Typst and builds with

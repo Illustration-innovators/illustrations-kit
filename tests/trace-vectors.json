@@ -1,0 +1,91 @@
+{
+  "about": "Shared vectors for the PDF trace map (src/trace.ts). The portal keeps a byte-identical copy (packages/db/src/design-review/trace-vectors.json); both implementations must give these results exactly.",
+  "model": {
+    "summary": {
+      "premium": { "value": 100000, "display": "$100,000", "source": { "kind": "request", "ref": "Premium" } },
+      "issueAge": { "value": 62, "display": "62", "source": { "kind": "output", "ref": "current:Ledger[0].Age" } },
+      "stateName": "South Carolina"
+    },
+    "product": { "name": "Fixed Indexed Annuity" },
+    "ledger": [
+      { "label": "Issue", "year": null, "age": { "value": 62, "display": "62", "source": { "kind": "output", "ref": "current:Ledger[0].Age" } },
+        "guaranteed": { "contractValue": { "value": 100000, "display": "100,000", "source": { "kind": "output", "ref": "guaranteed:Ledger[0].Contract Values" } }, "riderFees": null } },
+      { "label": "7", "year": { "value": 7, "display": "7", "source": { "kind": "output", "ref": "current:Ledger[7].End of Year" } },
+        "age": { "value": 69, "display": "69", "source": { "kind": "output", "ref": "current:Ledger[7].Age" } },
+        "guaranteed": { "contractValue": { "value": 114718.4, "display": "114,718", "source": { "kind": "output", "ref": "guaranteed:Ledger[7].Contract Values" } }, "riderFees": null } }
+    ],
+    "parties": [
+      { "label": "Owner", "name": "Sample Client", "age": { "value": 62, "display": "62", "source": { "kind": "derivation", "ref": "ageAtLastBirthday" } } }
+    ],
+    "selections": [
+      { "label": "Premium Bonus Amount", "text": "$5,000" },
+      { "label": "Issue state", "text": "SC" }
+    ]
+  },
+  "rules": [
+    { "element": "guaranteed.ledger.row.{label}", "model": ["ledger[label={label}].year", "ledger[label={label}].age", "ledger[label={label}].guaranteed"] },
+    { "element": "cover.title", "model": ["product.name"], "kind": "constant", "ref": "productNames", "note": "Product name for the selected variant" },
+    { "element": "cover.selection.{key}", "model": ["selections[label={key}].text"], "kind": "request" },
+    { "element": "cover.party.*", "model": ["parties[*]"] },
+    { "element": "*.footer", "model": ["summary"] },
+    { "element": "summary.**", "model": ["summary.premium", "summary.premium"] }
+  ],
+  "elements": [
+    "guaranteed.ledger.row.issue",
+    "guaranteed.ledger.row.7",
+    "guaranteed.ledger.row.8",
+    "cover.title",
+    "cover.selection.premium-bonus-amount",
+    "cover.selection.issue-state",
+    "cover.party.owner",
+    "values.footer",
+    "values.footer.extra",
+    "summary.a.b",
+    "summary",
+    "cover.band"
+  ],
+  "expected": [
+    { "id": "guaranteed.ledger.row.issue", "rule": 0, "note": null, "entries": [
+      { "path": "ledger[0].age", "kind": "output", "ref": "current:Ledger[0].Age", "value": 62, "display": "62" },
+      { "path": "ledger[0].guaranteed.contractValue", "kind": "output", "ref": "guaranteed:Ledger[0].Contract Values", "value": 100000, "display": "100,000" }
+    ] },
+    { "id": "guaranteed.ledger.row.7", "rule": 0, "note": null, "entries": [
+      { "path": "ledger[1].year", "kind": "output", "ref": "current:Ledger[7].End of Year", "value": 7, "display": "7" },
+      { "path": "ledger[1].age", "kind": "output", "ref": "current:Ledger[7].Age", "value": 69, "display": "69" },
+      { "path": "ledger[1].guaranteed.contractValue", "kind": "output", "ref": "guaranteed:Ledger[7].Contract Values", "value": 114718.4, "display": "114,718" }
+    ] },
+    { "id": "guaranteed.ledger.row.8", "rule": 0, "note": null, "entries": [] },
+    { "id": "cover.title", "rule": 1, "note": "Product name for the selected variant", "entries": [
+      { "path": "product.name", "kind": "constant", "ref": "productNames", "value": "Fixed Indexed Annuity", "display": "Fixed Indexed Annuity" }
+    ] },
+    { "id": "cover.selection.premium-bonus-amount", "rule": 2, "note": null, "entries": [
+      { "path": "selections[0].text", "kind": "request", "ref": null, "value": "$5,000", "display": "$5,000" }
+    ] },
+    { "id": "cover.selection.issue-state", "rule": 2, "note": null, "entries": [
+      { "path": "selections[1].text", "kind": "request", "ref": null, "value": "SC", "display": "SC" }
+    ] },
+    { "id": "cover.party.owner", "rule": 3, "note": null, "entries": [
+      { "path": "parties[0].age", "kind": "derivation", "ref": "ageAtLastBirthday", "value": 62, "display": "62" }
+    ] },
+    { "id": "values.footer", "rule": 4, "note": null, "entries": [
+      { "path": "summary.premium", "kind": "request", "ref": "Premium", "value": 100000, "display": "$100,000" },
+      { "path": "summary.issueAge", "kind": "output", "ref": "current:Ledger[0].Age", "value": 62, "display": "62" }
+    ] },
+    { "id": "values.footer.extra", "rule": null, "note": null, "entries": [] },
+    { "id": "summary.a.b", "rule": 5, "note": null, "entries": [
+      { "path": "summary.premium", "kind": "request", "ref": "Premium", "value": 100000, "display": "$100,000" }
+    ] },
+    { "id": "summary", "rule": null, "note": null, "entries": [] },
+    { "id": "cover.band", "rule": null, "note": null, "entries": [] }
+  ],
+  "invalid": [
+    { "rules": [{ "element": "Cover.title", "model": ["product.name"] }], "problems": 1 },
+    { "rules": [{ "element": "cover.**.x", "model": ["product.name"] }], "problems": 1 },
+    { "rules": [{ "element": "cover.title", "model": [] }], "problems": 1 },
+    { "rules": [{ "element": "cover.{a}", "model": ["x[k={b}]"] }], "problems": 1 },
+    { "rules": [{ "element": "cover.title", "model": ["product..name"] }], "problems": 1 },
+    { "rules": [{ "element": "cover.title", "model": ["product.name"], "kind": "spark" }], "problems": 1 },
+    { "rules": [{ "element": "cover.title", "model": ["product.name"], "extra": 1 }], "problems": 1 },
+    { "rules": [{ "element": "cover.title", "model": ["ledger[x]"] }], "problems": 1 }
+  ]
+}

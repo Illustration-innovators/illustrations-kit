@@ -31,6 +31,7 @@ import { caseModelText, documentOf, reviewElementProblems, reviewElements } from
 import { designBlankProblems, designModelsFor, loadProduct, loadSourceLogic, numsOf, productDirFor, revealProblems, type DesignModel } from "./release.ts";
 import { loadReviewExport, type ReviewFileV1 } from "./review.ts";
 import type { Model } from "./types.ts";
+import { traceCoverage } from "./trace.ts";
 import { REVIEW_TYP } from "./package.ts";
 
 /** Declares the suite for one product of the repository at repoRoot; await
@@ -75,6 +76,18 @@ export async function designCaseSuite(repoRoot: string, productKey: string, opti
       const fonts = readdirSync(join(doc.dir, "fonts")).filter((f) => /\.(ttf|otf)$/i.test(f));
       expect(fonts.length).toBeGreaterThan(0);
       for (const font of fonts) expect(fontCodePoints(readFileSync(join(doc.dir, "fonts", font))).has(BLANK_DISPLAY.codePointAt(0)!), font).toBe(true);
+    });
+
+    it.runIf(Array.isArray(review.trace))("trace map: every rule applies to an element and reaches page data in some saved case; elements without a rule are template text", () => {
+      const renders = cases.map((name) => {
+        const text = caseModelText(productDir, name);
+        return { elementIds: reviewElements(doc, text).map((e) => e.id), model: JSON.parse(text) as unknown };
+      });
+      const coverage = traceCoverage(review.trace ?? [], renders);
+      const show = (i: number) => `${i}: ${review.trace![i]!.element}`;
+      expect(coverage.unusedRules.map(show), "rules that match no element").toEqual([]);
+      expect(coverage.emptyRules.map(show), "rules that reach no page data").toEqual([]);
+      if (coverage.unmapped.length > 0) console.info(`${productKey}: elements traced as template text: ${coverage.unmapped.join(", ")}`);
     });
 
     describe.each(cases)("case %s", (name) => {

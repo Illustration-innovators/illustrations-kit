@@ -866,3 +866,45 @@ years, ages and element IDs; the print check requires the sample mark on
 every page. `sampleValues` is optional within `reviewVersion` 1: it changes
 no design render, and an older portal ignores it. Because the numbers are
 shown, a client's saved cases should hold realistic figures.
+
+### Trace map
+
+The portal's PDF trace (Request Logs, "Trace PDF") prints a logged call's
+PDF again from the model the log kept and lets staff click an element to
+see the values it printed and where each came from. Every model number
+already carries its source (`output`, `request`, `constant`,
+`derivation`); the trace map says which model values each labelled element
+prints. It is `trace` in `review.ts`, a list of rules:
+
+```ts
+const trace: NonNullable<Review["trace"]> = [
+  // One rule per element pattern; the first match wins.
+  { element: "cover.title", model: ["product.name"], kind: "constant", ref: "productName" },
+  { element: "guaranteed.ledger.row.{year}", model: ["ledger[{year}].guaranteed"] },
+  { element: "*.footer", model: ["document.footer.preparedOn"], kind: "text", note: "The day of the call." },
+];
+```
+
+- `element` matches element IDs segment by segment: a literal, `*` (any
+  one segment), `{name}` (any one segment, captured), or a final `**` (one
+  or more segments).
+- `model` lists paths into the model: keys, `[n]`, `[*]` and `[key=value]`
+  (value compared as text or as its review key, so `{role}` captured from
+  `cover.party.owner` matches `label: "Owner"`). Captures fill `{name}`.
+- A path that reaches a number (`{ value, display, source }`) reports that
+  number with its own source. A path that reaches text, a number or a
+  boolean reports it with the rule's `kind` (default `text`) and `ref`. A
+  path that reaches an object or list reports every number under it.
+- `note` is shown with the element (how a value is worked out, what a
+  banner means). Keep `ref` a field, output or declaration name where there
+  is one.
+
+An element no rule matches is template text. The build validates the rules
+(`traceProblems`, limits in `TRACE_LIMITS`); `designCaseSuite` runs every
+saved case through them and fails on a rule that never matches an element or
+whose paths never reach a value (`traceCoverage`), and lists unmatched
+elements. `trace` is optional within `reviewVersion` 1: it changes no
+render, and a portal without the PDF trace ignores it. The resolver is
+`traceElements` in `@illustrata/illustrations-kit/trace`; the portal runs
+the same vectors (`tests/trace-vectors.json`, a byte-identical copy in the
+monorepo's `packages/db/src/design-review/trace-vectors.json`).

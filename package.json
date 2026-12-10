@@ -40,6 +40,10 @@
       "types": "./dist/placeholders.d.ts",
       "default": "./dist/placeholders.js"
     },
+    "./trace": {
+      "types": "./dist/trace.d.ts",
+      "default": "./dist/trace.js"
+    },
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"

@@ -28,8 +28,10 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { conditionMatches, type Condition, type PlaceholderRules, type Scalar } from "./placeholders.ts";
+import { traceProblems, type TraceRule } from "./trace.ts";
 
 export type { Condition, Scalar, PlaceholderRules, SetRule } from "./placeholders.ts";
+export type { TraceRule } from "./trace.ts";
 
 /** The product file that holds the review definition. */
 export const REVIEW_FILE = "review.ts";
@@ -119,6 +121,10 @@ export interface ReviewFileV1 {
    *  mark (lib/review.typ design-mark). Within version 1: it changes no
    *  design render, and an older portal ignores it. */
   sampleValues?: true;
+  /** The PDF trace map (src/trace.ts): which model values each labelled
+   *  element prints, for the portal's PDF trace of a logged call. Within
+   *  version 1: it changes no render, and an older portal ignores it. */
+  trace?: TraceRule[];
 }
 
 /** What review.ts exports. */
@@ -307,9 +313,10 @@ export function fillRevealedSamples(review: ReviewFileV1, before: Record<string,
  *  it can be written as review.json. */
 export function reviewProblems(review: unknown, target: ReviewTarget): string[] {
   if (!isPlainObject(review)) return ["review must be an object"];
-  const out = keyProblems("review", review, ["reviewVersion", "document", "operation", "sections", "inputs", "bases", "defaultCase", "placeholder"], ["groups", "sampleValues"]);
+  const out = keyProblems("review", review, ["reviewVersion", "document", "operation", "sections", "inputs", "bases", "defaultCase", "placeholder"], ["groups", "sampleValues", "trace"]);
   if (review.reviewVersion !== 1) out.push("review.reviewVersion must be 1");
   if (Object.hasOwn(review, "sampleValues") && review.sampleValues !== true) out.push("review.sampleValues must be true when present");
+  if (Object.hasOwn(review, "trace")) out.push(...traceProblems(review.trace));
   out.push(...lengthProblem("review.document", review.document, L.nameMax), ...lengthProblem("review.operation", review.operation, L.nameMax));
   if (typeof review.document !== "string" || !target.documents.includes(review.document)) {
     out.push(`review.document ${JSON.stringify(review.document)} is not a declared document (${target.documents.join(", ") || "none"})`);
@@ -509,7 +516,8 @@ export function reviewJson(review: ReviewFileV1): ReviewFileV1 {
       ...(copy.groups ? { groups: copy.groups.map((g) => pick(g, ["id", "label", "rule"])) } : {}),
       bases: copy.bases.map((b) => pick(b, ["when", "case"])),
       placeholder: { keepColumns: copy.placeholder.keepColumns, set: copy.placeholder.set.map((r) => pick(r, ["when", "run", "output", "match", "column", "value"])) },
+      ...(copy.trace ? { trace: copy.trace.map((r) => pick(r, ["element", "model", "kind", "ref", "note"])) } : {}),
     },
-    ["reviewVersion", "document", "operation", "sections", "inputs", "groups", "bases", "defaultCase", "placeholder", "sampleValues"],
+    ["reviewVersion", "document", "operation", "sections", "inputs", "groups", "bases", "defaultCase", "placeholder", "sampleValues", "trace"],
   );
 }
