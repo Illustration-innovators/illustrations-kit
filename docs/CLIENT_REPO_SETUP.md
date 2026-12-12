@@ -62,7 +62,7 @@ What a finished repository has, whichever way it was made:
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "@illustrata/illustrations-kit": "0.4.0",
+    "@illustrata/illustrations-kit": "0.5.0",
     "@types/node": "22.18.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
@@ -271,7 +271,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v0.4.0
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v0.5.0
     permissions:
       contents: read
 ```
@@ -292,7 +292,7 @@ permissions: {}
 jobs:
   release:
     if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
-    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v0.4.0
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v0.5.0
     permissions:
       contents: read
       id-token: write
