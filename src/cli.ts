@@ -18,6 +18,12 @@
    --skip-design-print leaves that out (the publish job, which has no
    Typst).
 
+   Release channels (src/channels.ts): build-release, publish and doctor
+   take --channel <name> to build or check a channel's names
+   (<clientKey>--<channel>--<productKey>) locally. In GitHub Actions the
+   channel comes only from the run's branch (GITHUB_REF), and --channel is
+   refused. Each prints the channel it uses.
+
    What the publish job runs, build-release --skip-design-print and publish,
    loads no npm package but esbuild, TypeScript and (to build) tsx. So the
    modules that use pdf.js or the YAML parser are imported only by the
@@ -27,6 +33,7 @@
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import type { CheckResult } from "./doctor.ts";
+import { channelLine, commandChannel, type ChannelChoice } from "./channels.ts";
 import { approveFixtures } from "./fixtures.ts";
 import { productPath, productsFolderOf } from "./layout.ts";
 import { EXACT_VERSION, KIT_NAME, KIT_VERSION } from "./package.ts";
@@ -53,8 +60,9 @@ export const USAGE = `${KIT_NAME} ${KIT_VERSION}
 Usage: npx --no-install illustrations <command> [--root <repository folder>]
 
 Products
-  build-release [productKey] [--out <dir>] [--skip-design-print]
-      Build and verify dist/releases/<definitionKey>/<releaseId>/ (or under --out)
+  build-release [productKey] [--out <dir>] [--skip-design-print] [--channel <name>]
+      Build and verify dist/releases/<definitionKey>/<releaseId>/ (or under --out);
+      --channel builds a release channel's names, <clientKey>--<channel>--<productKey>
   approve-fixtures [productKey]
       Run every saved case and write its approved model, fixtures/<case>.model.json
   print [productKey] <case> [--document <name>] [--out <file.pdf>] [--png <dir>] [--design]
@@ -71,7 +79,7 @@ Products
 Releases
   verify-release <releaseDir>
       Check a built release folder against its release.json
-  publish <releasesDir> (--bucket <name> | --check)
+  publish <releasesDir> (--bucket <name> | --check) [--channel <name>]
       Publish every release in the folder, or only check them
 
 Repository
@@ -79,7 +87,8 @@ Repository
   template-guard [--template]     No product keeps the template's client key
   sync [--strict]                 Update the workflow tags and AGENTS.md's shared section
                                   to the installed kit; --strict only checks
-  doctor [--online] [--template]  Check the whole set-up; --online asks npm and GitHub too
+  doctor [--online] [--template] [--channel <name>]
+                                  Check the whole set-up; --online asks npm and GitHub too
   upgrade <version>               Install exactly that kit version, then sync`;
 
 /** CI build details, as the client SDK records them. Only in GitHub Actions. */
@@ -97,7 +106,7 @@ function buildInfo(repoRoot: string, commit: string | null): BuildInfo | undefin
   return { number: Number(number), runId, builtAt, summary };
 }
 
-async function buildOne(repoRoot: string, productKey: string, out: string | undefined, source: { repository: string; commit: string | null; note: string }, designPrint: boolean) {
+async function buildOne(repoRoot: string, productKey: string, out: string | undefined, source: { repository: string; commit: string | null; note: string }, designPrint: boolean, channel: ChannelChoice) {
   const built = await buildRelease({
     repoRoot,
     productKey,
@@ -105,6 +114,7 @@ async function buildOne(repoRoot: string, productKey: string, out: string | unde
     sourceRepository: source.repository,
     sourceCommit: source.commit,
     build: buildInfo(repoRoot, source.commit),
+    channel: channel.channel,
   });
   const problems = verifyReleaseDir(built.dir);
   if (problems.length) throw new Error(`The release folder does not verify:\n${problems.join("\n")}`);
@@ -189,13 +199,15 @@ export async function main(argv: string[]): Promise<void> {
 
   switch (command) {
     case "build-release": {
-      const { positionals, options, has, repoRoot } = read(["--out"], ["--skip-design-print"]);
+      const { positionals, options, has, repoRoot } = read(["--out", "--channel"], ["--skip-design-print"]);
       const keys = productsFor(repoRoot, onlyProductKey(command, positionals));
+      const channel = commandChannel(options["--channel"]);
       const repository = sourceRepositoryOf(repoRoot);
       checkSourceRepository(repository, expectedRepositoryFromEnv());
       const source = { repository, ...sourceCommitFor(repoRoot) };
+      console.log(channelLine(channel));
       await registerTypeScript(repoRoot);
-      for (const key of keys) await buildOne(repoRoot, key, options["--out"], source, !has("--skip-design-print"));
+      for (const key of keys) await buildOne(repoRoot, key, options["--out"], source, !has("--skip-design-print"), channel);
       return;
     }
     case "approve-fixtures": {
@@ -296,11 +308,12 @@ export async function main(argv: string[]): Promise<void> {
       return;
     }
     case "doctor": {
-      const { positionals, has, repoRoot } = read([], ["--online", "--template"]);
+      const { positionals, options, has, repoRoot } = read(["--channel"], ["--online", "--template"]);
       none(positionals);
+      const channel = commandChannel(options["--channel"]);
       await registerTypeScript(repoRoot);
       const { doctorChecks, onlineChecks } = await import("./doctor.ts");
-      const results = await doctorChecks(repoRoot, { template: isTemplate(given) });
+      const results = await doctorChecks(repoRoot, { template: isTemplate(given), channel });
       if (has("--online")) results.push(...onlineChecks(repoRoot, readProgram(repoRoot)));
       printResults(results);
       const count = results.filter((r) => r.status === "missing").length;

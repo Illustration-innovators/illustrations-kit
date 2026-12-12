@@ -11,7 +11,7 @@ build prints financial figures. Read this file before changing anything.
 | `src/num.ts`, `src/design.ts` | Bundled into every product's `logic.mjs` | Highest: every release ID, and how numbers round and print |
 | `src/release.ts`, `src/bundle.ts`, `src/runs.ts`, `src/output-names.ts`, `src/response-data.ts`, `src/review.ts` | What a release holds, and its checks | The portal validates the same format strictly |
 | `src/placeholders.ts`, conditions, `caseFor`, `fillRevealedSamples` | Design mode's algorithm | The portal has the same one; both run the shared vectors |
-| `src/publish.ts`, `src/source.ts`, `.github/workflows/publish-release.yml` | Publishing | Security |
+| `src/publish.ts`, `src/source.ts`, `src/channels.ts`, `.github/workflows/publish-release.yml` | Publishing, and which name and role a branch publishes with | Security |
 | `src/check-workflows.ts`, `src/doctor.ts`, `src/sync.ts`, `src/import-fence.ts` | What client CI enforces | Can stop every client's CI |
 | `src/layout.ts` | Where products are (`illustrata.productsFolder`) and the import fence's settings | The folder's name is in `logic.mjs`, so in every release ID |
 | `src/testing.ts`, `src/design-suite.ts`, `src/vitest.ts`, `src/types.ts` | What client repositories import | Removing or narrowing anything is breaking |
@@ -101,6 +101,31 @@ The kit's own callers may pass `typecheck-command` and `test-command`
 never written into a script; the publish job of `publish-release.yml` must
 never see them.
 
+### Release channels
+
+`main` publishes `<clientKey>--<productKey>`; `preview/<channel>` publishes
+`<clientKey>--<channel>--<productKey>` (`src/channels.ts`,
+`docs/PUBLISHING.md`, "Channels").
+
+- A build with no channel must stay the same, byte for byte: channels
+  change nothing on `main`. `tests/golden.ts` and `tests/channels.test.ts`
+  check.
+- The channel comes from `GITHUB_REF` in GitHub Actions and from
+  `--channel` elsewhere, never from a workflow input, a variable or the
+  current git branch. In `publish-release.yml` the jobs `publish` (`main`)
+  and `publish-preview` (`preview/<channel>`) are the same but for their `if`,
+  environment and role, each fixed in the file; an input never chooses
+  either. The test job's "Release target" step mirrors the UI toolkit's
+  target job; nothing is passed between jobs.
+- `KNOWN_CHANNELS` follows the portal's list of known channels: the portal
+  learns a channel first. The name grammar is the portal's.
+- Keep the full `definitionKey` in `contract.json`, so a channel's release
+  ID never equals `main`'s (the portal requires release IDs to be unique
+  across names).
+- No new `release.json` field until the portal accepts it, production
+  first. Where the optional `source` object (channel, ref, repository ID,
+  run) would go is written in `src/release.ts` above `MANIFEST_KEYS_1`.
+
 ### No product or client code
 
 The kit holds nothing specific to a client or product. Samples are made up.
@@ -117,12 +142,14 @@ requests.
 
 - Pin every action to a full commit SHA with a `# vX.Y.Z` comment. Write
   YAML in block style. No secrets, no workflow-level permissions.
-- `id-token: write` only on the two publish jobs. Each may run exactly the
+- `id-token: write` only on the publish jobs (`publish` and
+  `publish-preview` of `publish-release.yml`, and the npm one). Each may run exactly the
   lines `tests/workflows.test.ts` lists. Change the list together with the
   job, and read the change as a security change.
 - The publish job of `publish-release.yml` builds from its own checkout with
-  install scripts off, refuses unless its commit is main's head, and checks
-  everything before the step that assumes the role. Never pass anything into
+  install scripts off, refuses unless it runs on `main` or a `preview/`
+  branch and its commit is that branch's head, and checks everything
+  before the step that assumes the role. Never pass anything into
   it from another job, give it a package cache, or run tests in it.
 - Client repositories call the workflows at a version's tag, so a workflow
   and the commands it runs always ship together. A tag is as sensitive as

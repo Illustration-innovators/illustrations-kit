@@ -310,8 +310,8 @@ describe("publishing a root with several releases", () => {
       error = e as Error;
     }
     expect(error?.message.split("\n")).toStrictEqual([
-      `Publishing stopped at ${runsDefinitionKey} release ${runsId}: ${runsPrefix()}contract.json: upload refused (403). The role may write only under definitions/<its client keys>--*; check the client key and the role.`,
-      `Did not finish: ${runsDefinitionKey} release ${runsId}. Files it uploaded stay in the bucket; until its release.json is there the portal cannot register it. Re-run (the same commit, while it is main's head) to finish it.`,
+      `Publishing stopped at ${runsDefinitionKey} release ${runsId}: ${runsPrefix()}contract.json: upload refused (403). main's role may write only under definitions/<its client keys>--* and no channel's names, a preview channel's role only under definitions/<its client keys>--<channel>--*; check the client key, the branch and the role.`,
+      `Did not finish: ${runsDefinitionKey} release ${runsId}. Files it uploaded stay in the bucket; until its release.json is there the portal cannot register it. Re-run (the same commit, while it is its branch's head) to finish it.`,
       `Published completely: ${definitionKey} release ${releaseId}.`,
       "Not started: none.",
     ]);

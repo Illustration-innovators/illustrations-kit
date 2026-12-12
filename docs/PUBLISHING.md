@@ -11,10 +11,12 @@ repository. Setting a repository up for publishing is in
 ## How a release is published
 
 The repository's release workflow (`.github/workflows/release.yml`) runs on
-every push to `main` and when started by hand from `main`. It calls the
-kit's reusable `publish-release.yml` at the installed kit's tag, and does
-nothing unless the repository variable `DEFINITION_PUBLISH_ENABLED` is
-`true`. One publish runs at a time. Its two jobs:
+every push to `main` and when started by hand from `main` (and, in a
+repository with release channels, on every push to a `preview/<channel>`
+branch: below, "Channels"). It calls the kit's reusable
+`publish-release.yml` at the installed kit's tag, and does nothing unless
+the repository variable `DEFINITION_PUBLISH_ENABLED` is `true`. One publish
+runs at a time per branch. Its two jobs:
 
 1. **Test** (no AWS access). Installs the dependencies
    (`npm ci --ignore-scripts`) and Typst, then runs
@@ -22,15 +24,25 @@ nothing unless the repository variable `DEFINITION_PUBLISH_ENABLED` is
    checks), `npm run typecheck`, `npm test` and a whole `build-release`,
    which prints design mode. The test runner, Typst and the PDF reader run
    only here, and this build is thrown away.
-2. **Publish** (needs the test job; the `staging-candidates` environment;
-   the only job with `id-token: write`). Nothing is passed to it from the
-   test job: it builds its own release. In order, before the step that
-   assumes the role:
-   1. checks out the commit, with the full history so that `origin/main` is
-      main's head as it is now;
-   2. stops unless the run's commit (`GITHUB_SHA`) is main's head, so a
-      re-run of an old run, or a run a later push overtook, never publishes
-      a release that main has moved on from;
+2. **Publish** (needs the test job; the only jobs with `id-token: write`).
+   Two jobs that differ only in when they run, their environment and their
+   role, each fixed in the file: `publish` on `main`, environment
+   `staging-candidates`, `DEFINITION_PUBLISH_ROLE_ARN`; `publish-preview` on
+   a preview branch, environment `staging-preview-pdfs`,
+   `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN`. The test job's first step checks
+   the target from the branch: any other ref, a channel the kit does not
+   know, a missing preview role, a preview role equal to `role-arn`, or one
+   whose name does not end in `-preview` stops the run before any
+   repository code runs. These catch mistakes; the boundary is each role's
+   trust in its own environment and that environment's branch rule.
+   Nothing is passed to a publish job from the test job: it builds
+   its own release. In order, before the step that assumes the role:
+   1. checks out the commit, with the full history so that
+      `origin/<branch>` is the branch's head as it is now;
+   2. stops unless the run is on `main` or a `preview/` branch and its
+      commit (`GITHUB_SHA`) is that branch's head, so a re-run of an old
+      run, or a run a later push overtook, never publishes a release that
+      the branch has moved on from;
    3. installs with `npm ci --ignore-scripts` (no dependency's install
       script runs);
    4. builds every product's release from this checkout with
@@ -43,10 +55,12 @@ nothing unless the repository variable `DEFINITION_PUBLISH_ENABLED` is
       printed them;
    5. checks them as the publisher will
       (`npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check`);
-   6. checks that its inputs, the repository variables, are set.
+   6. checks that its inputs, the repository variables, are set (on a
+      preview branch, `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN` instead of
+      `DEFINITION_PUBLISH_ROLE_ARN`).
 
-   Only then does it assume the role in `DEFINITION_PUBLISH_ROLE_ARN` and
-   run
+   Only then does it assume the role in `DEFINITION_PUBLISH_ROLE_ARN` (on a
+   preview branch, `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN`) and run
    `npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET"`,
    which runs the kit and the `aws` command, and no product code.
 
@@ -104,7 +118,9 @@ then publishes them one at a time, by definition key. For each release:
    untracked files, from a HEAD that is not `GITHUB_SHA`, or with no
    commit). In GitHub Actions it also refuses a release whose
    `sourceCommit` is not `GITHUB_SHA`, or whose `sourceRepository` is not
-   `GITHUB_REPOSITORY`.
+   `GITHUB_REPOSITORY`. It refuses a release built for another channel
+   than its own (below, "Channels"), and in GitHub Actions it publishes
+   only on `main` or a preview branch.
 3. Uploads each file in the order of the file list to
    `definitions/<definitionKey>/<releaseId>/<path>`, as one `PutObject` with
    `If-None-Match: *`, its SHA-256 checksum, the content type from the file
@@ -132,9 +148,10 @@ what is allowed, and the publisher works to it:
 
 - Objects under `definitions/` cannot be overwritten or deleted, and writes
   without `If-None-Match: *` and multipart uploads are refused.
-- The role may read and write only under `definitions/<clientKey>--*` for this
-  repository's client keys. A release for another client key is refused with
-  a 403.
+- `main`'s role may read and write only under `definitions/<clientKey>--*`
+  for this repository's client keys, and not under any channel's names; a
+  preview channel's role only under `definitions/<clientKey>--<channel>--*`.
+  A release for another client key or channel is refused with a 403.
 - The role cannot list. Reading a missing object therefore answers 403, not
   404. The publisher never reads first to find out whether something exists;
   it writes, and a 403 on reading back is always a failure.
@@ -150,8 +167,89 @@ npx --no-install illustrations publish dist/releases/<definitionKey>/<releaseId>
 or build into an empty folder with `--out` and check that.)
 
 A local build is publishable only from a clean working tree. Local publishing
-to the bucket is not set up: the role trusts only the repository's
-`staging-candidates` environment.
+to the bucket is not set up: each role trusts only one of the repository's
+environments.
+
+## Channels
+
+`main` publishes every product under its plain definition key,
+`<clientKey>--<productKey>`, exactly as before channels existed. A
+repository may also publish work that is not finished to staging from a
+**preview branch**, `preview/<channel>`. Normally there is one,
+`preview/next`. It publishes the same products as
+`<clientKey>--<channel>--<productKey>`:
+
+| The run is on | It publishes | Environment (deployment branches) | Role |
+|---|---|---|---|
+| `main` | `acme--myga` | `staging-candidates` (`main`) | `DEFINITION_PUBLISH_ROLE_ARN` |
+| `preview/next` | `acme--next--myga` | `staging-preview-pdfs` (`preview/next`) | `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN` |
+| anything else | nothing | | |
+
+- **The name.** The channel is written right after the client key.
+  `clientKey` and `productKey` in `release.json` stay plain; only
+  `definitionKey`, the folder and the bucket prefix
+  `definitions/<definitionKey>/<releaseId>/` carry it. `contract.json`
+  holds the whole `definitionKey`, so a channel's release never has the
+  release ID of `main`'s from the same commit. A build on `main` is the same,
+  byte for byte, as before.
+- **Where the channel comes from.** In GitHub Actions, only the branch the
+  run is on (`GITHUB_REF`); nothing a caller passes can choose it. The
+  workflow picks the environment and the role from the branch, and
+  `build-release`, `publish` and `doctor` read the channel from it
+  (`--channel` is refused there). A run on any other ref, a pull request
+  or a tag included, builds plain names and never publishes.
+- **Known channels.** The kit builds only the channels the portal knows:
+  `next`. A push to a preview branch with another name fails CI, and
+  publishes nothing.
+- **Kept apart.** Each role trusts only its own environment, and each
+  environment allows only its branches: that is the boundary. In AWS,
+  `main`'s role is denied at least the names of the channels configured
+  for its publisher, and the preview role may write only its channels'
+  names, so a wrong pairing fails there too.
+- **The preview environment's branches.** List exactly the channels'
+  branches (`preview/next`); `doctor --online` checks it. The pattern
+  `preview/*` is accepted with a note: any other `preview/` branch could
+  then use the preview role (still only for the names it may write), even
+  when `preview/next` is protected, unless a ruleset restricts who can
+  create `preview/**` branches.
+- **A ruleset on `preview/next`.** Without one, anyone with write access
+  can push to it, and so publish `<clientKey>--next--*` to staging.
+  `doctor --online` reports a preview branch with no ruleset.
+- **What production refuses.** Every channel name, wherever a release
+  enters production. A channel release is for a staging set-up that shows
+  unfinished work (the portal's "Next" set-up); what ships is built again
+  on `main` under the plain name.
+- **Without the preview set-up.** A push to a preview branch fails in the
+  test job ("the caller passes no preview-role-arn"), and `publish-preview`
+  is skipped by its `if`. Whether GitHub creates an environment for a job
+  skipped that way has not been verified, so create `staging-preview-pdfs`
+  with its branch rule before the preview role exists, as for `main`.
+- **Locally.** `build-release`, `publish` and `doctor` take
+  `--channel <name>` and print the names they use; without it, plain
+  names. They never read the current git branch, so the same command gives
+  the same names everywhere. The workbench and `print` are not affected.
+
+```bash
+npx --no-install illustrations build-release --channel next --out /tmp/next
+npx --no-install illustrations publish /tmp/next --check --channel next
+```
+
+The callers for a repository with channels, and the settings they need, are
+in `docs/CLIENT_REPO_SETUP.md`, "Release channels".
+
+**Adding a channel.** In this order: the portal learns it (its list of known
+channels, live in staging and production); the publisher's channels in
+the platform's AWS configuration; then one reviewed line in the kit's
+`KNOWN_CHANNELS` (`src/channels.ts`) and a kit release; then the branch
+`preview/<channel>`. The environment `staging-preview-pdfs` and its role
+serve every channel of the repository.
+
+**Not recorded yet.** `release.json` does not say which branch, run or
+repository ID published a release: the portal refuses fields it does not
+know, so the kit writes them only once a portal that accepts them is live
+in staging and production. The channel is read from `definitionKey`. They
+are to go last, after `build`, as one optional object, `source`:
+`channel`, `ref`, `repositoryId`, `runId`, `runAttempt`.
 
 ## What the portal does next
 
@@ -170,17 +268,27 @@ is never registered.
 The run's log names each file as `uploaded` or `already there`, then the
 error.
 
-- **"main is now at ...".** A later commit reached `main` after this run
-  started, or this is a re-run of an old run. Nothing was built or
-  published, and the run for main's head publishes. This is expected when
-  two pushes land close together.
+- **"main is now at ..." (or "preview/next is now at ...").** A later
+  commit reached the branch after this run started, or this is a re-run of
+  an old run. Nothing was built or published, and the run for the branch's
+  head publishes. This is expected when two pushes land close together.
+- **"Only main and preview/<channel> publish".** The run is on another
+  branch or a tag. Nothing was published.
+- **"is not a known release channel".** The run is on a preview branch
+  whose channel the kit does not build (above, "Channels").
+- **"is built for channel ..., but this publishes ...".** A release built for
+  one channel was given to a publish for another. Build it again on the
+  branch that publishes it.
+- **"the caller passes no preview-role-arn".** A push to a preview branch,
+  in a repository without the preview set-up (`docs/CLIENT_REPO_SETUP.md`,
+  "Release channels").
 - **"Publishing stopped at ...".** One release failed; the lines after it
   say which releases were published completely and which were not
   started, and the line before is the cause (below).
 - **It stopped part of the way through.** Some files are in the bucket and
   `release.json` is not, so the release cannot be registered. Re-run the
   failed run's jobs (or start the workflow from `main` again), as long as
-  the run's commit is still main's head. Files already there are checked
+  the run's commit is still its branch's head. Files already there are checked
   and counted as done, and the rest are uploaded. Nothing has to be cleaned
   up; nothing can be deleted anyway.
 - **"already holds a different object".** Something other than this release
@@ -204,8 +312,10 @@ error.
 - **"already published with sourceRepository ...".** Below, "A release
   published with the wrong repository".
 - **The inputs check fails.** Set the missing repository variables.
-- **Assuming the role fails.** The environment is not `staging-candidates`,
-  the run is not on `main`, or the stack has not been applied.
+- **Assuming the role fails.** The environment is not the branch's
+  (`staging-candidates` for `main`, `staging-preview-pdfs` for a preview
+  branch), the role variable holds the other role, or the stack has not
+  been applied.
 
 ## A release published with the wrong repository
 
@@ -239,15 +349,21 @@ parser. The repository's two callers must be exactly as
 comments, the order of keys and, in `ci.yml`, leaving out `concurrency` are
 free:
 
-- `ci.yml` runs on every pull request and every push to `main`, with no
-  `paths`, `branches` or `types` filter on pull requests, and its one job,
-  named `ci`, calls `client-ci.yml` with exactly `contents: read`. The
-  job's name is part of the required check's name;
+- `ci.yml` runs on every pull request and every push to `main` (or to
+  `main` and `preview/**`), with no `paths`, `branches` or `types` filter
+  on pull requests, and its one job, named `ci`, calls `client-ci.yml` with
+  exactly `contents: read`. The job's name is part of the required check's
+  name;
 - `release.yml` runs only on a push to `main` (no path filter) and by hand,
   has no `concurrency` of its own, and its one job, named `release`, calls
   `publish-release.yml` with exactly `contents: read` and
   `id-token: write`, the `DEFINITION_PUBLISH_ENABLED` switch and the three
-  `DEFINITION_*` variables as its inputs;
+  `DEFINITION_*` variables as its inputs. With release channels it runs on
+  a push to `main` and `preview/**` (in that order, block style), by hand
+  optionally, and adds exactly
+  `preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}`;
+  `preview-role-arn` is refused without the `preview/**` trigger, and an
+  `ILLUSTRATA_*` variable (the screens' settings) as any of its inputs;
 - `ci.yml` may leave out `concurrency`, or set it to
   `group: ci-${{ github.ref }}` or `group: pdf-ci-${{ github.ref }}` (for
   a repository whose screens' CI caller uses `ci-`), with
@@ -282,14 +398,17 @@ trusts is the boundary. What it does check on these calls:
 - permissions by name, never `write-all` and never `id-token` at workflow
   level; no `id-token: write` on the CI call;
 - a file with a publish call runs only on a push to `main`
-  (`on: push: branches: - main`, no other branch or filter) and,
-  optionally, `workflow_dispatch`: no `pull_request`, `schedule` or other
-  trigger, and not by hand alone.
+  (`on: push: branches: - main`), or to `main` and `preview/**` for
+  release channels, with no other branch or filter, and, optionally,
+  `workflow_dispatch`: no `pull_request`, `schedule` or other trigger, and
+  not by hand alone. Its preview role (`preview-role-arn`) is an
+  `ILLUSTRATA_*` variable like its others, never a `DEFINITION_*` one.
 
 That is all this check covers. A manual run can start from any branch, so
 the remaining guard for the UI publish job is the GitHub environment its
 role trusts, limited to `main` (the same rule as `staging-candidates` for
-the PDF products). The UI toolkit's other reusable workflows are refused;
+the PDF products), or for its preview role `staging-preview-screens`,
+limited to the preview branches. The UI toolkit's other reusable workflows are refused;
 `pr-screenshots.yml` is not needed, because the UI toolkit's
 `client-ci.yml` takes the screenshots.
 

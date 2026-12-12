@@ -2,7 +2,7 @@
 # definitions bucket. A client's illustrations repository calls it on every
 # push to main and on a manual run from main, at the tag of its installed
 # kit (npx --no-install illustrations check-workflows holds the caller to
-# this form):
+# this form, or to the release channels' form below):
 #
 #   jobs:
 #     release:
@@ -15,6 +15,31 @@
 #         role-arn: ${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}
 #         aws-region: ${{ vars.DEFINITION_AWS_REGION }}
 #         bucket: ${{ vars.DEFINITION_BUCKET }}
+#
+# Release channels: a caller may also run on pushes to preview branches
+# (on: push: branches: - main - preview/**, workflow_dispatch optional), and
+# then passes preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}.
+# Everything that differs between main and a preview branch is chosen here
+# from the branch the run is on (github.ref), never from an input:
+#   refs/heads/main               job publish: environment
+#                                 staging-candidates, role-arn, plain names
+#                                 <clientKey>--<productKey>;
+#   refs/heads/preview/<channel>  job publish-preview: environment
+#                                 staging-preview-pdfs, preview-role-arn,
+#                                 names <clientKey>--<channel>--<productKey>;
+#   any other ref                 no job runs.
+# The two publish jobs are the same but for their if, environment and role,
+# each fixed in this file. The test job's first step is the release target
+# check, as in the UI toolkit's workflow: before any repository code runs it
+# refuses any other ref, a channel the kit does not know, and a missing
+# preview role or one equal to role-arn. Those are mistake checks; the
+# boundary is each role's trust in its own environment and that
+# environment's branch rule.
+# The channel itself is read from GITHUB_REF by the kit's commands, which
+# refuse a channel the kit does not know. Each environment is limited by the
+# caller's repository settings (main; preview/next), and each role trusts only
+# its own environment and may write only its own names, so a wrong pairing
+# fails in AWS as well.
 #
 # A release already in the bucket with the same files is put again
 # conditionally, found already there and checked, so nothing changes for it.
@@ -30,7 +55,7 @@
 # Off until the caller's repository variable DEFINITION_PUBLISH_ENABLED is
 # "true". The test job runs the set-up checks, the type check, the tests and
 # a whole build, design mode printed, with their dependencies' code, and has
-# no AWS access. Its build is thrown away. The publish job
+# no AWS access. Its build is thrown away. Each publish job
 # builds its own release from its own checkout of the commit, installed with
 # install scripts off, and checks it; the step that assumes the publishing
 # role comes after those checks, and a failed check stops the job before it.
@@ -39,9 +64,15 @@
 # products) could ask GitHub for a token and assume the role itself. That is
 # why no install script runs here and why the kit's tests allow this job
 # only the run lines it has. Nothing is passed from one job to the other.
-# Only the publish job can assume the role, through the caller's
-# staging-candidates environment, which must be limited to main. No secrets
-# are used.
+# Only the publish jobs can assume a role: publish through the caller's
+# staging-candidates environment, which must be limited to main,
+# publish-preview through its staging-preview-pdfs environment, limited to
+# its known channels' branches. publish-preview is skipped (its if) when
+# preview-role-arn is not set, and the test job fails instead, saying what
+# is missing. Whether GitHub creates an environment for a job skipped by
+# its if has not been verified in a live repository, so the preview
+# environment must still exist, with its branch rule, before the preview
+# role does. No secrets are used.
 name: Publish illustration releases
 
 on:
@@ -59,6 +90,12 @@ on:
         description: The staging definitions bucket (DEFINITION_BUCKET).
         type: string
         required: true
+      # Only for a caller that also runs on preview branches. Used only on
+      # a preview branch, chosen by the branch, never by this input.
+      preview-role-arn:
+        description: The repository's preview channels' publishing role (DEFINITION_PREVIEW_PUBLISH_ROLE_ARN). Needed only when the caller runs on preview/** too.
+        type: string
+        default: ""
       # Only the test job reads these two. The publish job, which can hold
       # AWS credentials, never does: it runs only its allowlisted lines.
       typecheck-command:
@@ -81,11 +118,59 @@ concurrency:
 jobs:
   test:
     name: Set-up, type check, tests and design mode
-    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      # The release target, from the branch alone, before any repository
+      # code runs (the UI toolkit's target job does the same). These are
+      # checks against mistakes, not the boundary: the boundary is each
+      # role's trust in its own environment and that environment's branch
+      # rule. publish runs on main, publish-preview on a preview branch,
+      # and that one only when preview-role-arn is set; this step says so
+      # instead of skipping silently. KNOWN_CHANNELS is the kit's list
+      # (src/channels.ts; a test keeps the two equal), and the kit's
+      # commands check the channel again.
+      - name: Release target
+        env:
+          ROLE_ARN: ${{ inputs.role-arn }}
+          PREVIEW_ROLE_ARN: ${{ inputs.preview-role-arn }}
+        run: |
+          KNOWN_CHANNELS="next"
+          case "$GITHUB_REF" in
+            refs/heads/main)
+              echo "Publishing plain names from main (job publish, environment staging-candidates)."
+              ;;
+            refs/heads/preview/*)
+              channel="${GITHUB_REF#refs/heads/preview/}"
+              known=""
+              for name in $KNOWN_CHANNELS; do
+                if [[ "$channel" == "$name" ]] && [[ "$channel" =~ ^[a-z][a-z0-9]{0,15}$ ]]; then known="yes"; fi
+              done
+              if [ -z "$known" ]; then
+                echo "$GITHUB_REF is not the branch of a known release channel (known: $KNOWN_CHANNELS)." >&2
+                exit 1
+              fi
+              if [ -z "$PREVIEW_ROLE_ARN" ]; then
+                echo "This run is for $GITHUB_REF, a preview branch, but the caller passes no preview-role-arn (repository variable DEFINITION_PREVIEW_PUBLISH_ROLE_ARN). Create the environment staging-preview-pdfs limited to the channels' branches first, then set the variable (the kit's docs/PUBLISHING.md, Channels)." >&2
+                exit 1
+              fi
+              if [ "$PREVIEW_ROLE_ARN" = "$ROLE_ARN" ]; then
+                echo "preview-role-arn is the same role as role-arn; a preview branch publishes with the repository's preview publishing role." >&2
+                exit 1
+              fi
+              case "$PREVIEW_ROLE_ARN" in
+                *-preview) ;;
+                *) echo "preview-role-arn must name the repository's preview publishing role (its name ends in -preview)." >&2; exit 1 ;;
+              esac
+              echo "Publishing channel $channel names from $GITHUB_REF (job publish-preview, environment staging-preview-pdfs)."
+              ;;
+            *)
+              echo "Releases publish only from main or preview/<channel>; this run is for $GITHUB_REF." >&2
+              exit 1
+              ;;
+          esac
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
@@ -130,18 +215,24 @@ jobs:
       contents: read
       id-token: write
     steps:
-      # The full history, so that origin/main is main's head as fetched now.
+      # The full history, so that origin/<branch> is the branch's head as
+      # fetched now.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
           fetch-depth: 0
       # A re-run of an old run, or a run that a later push overtook, must not
-      # publish a release that main has moved on from.
-      - name: Stop unless this commit is the head of main
+      # publish a release that its branch has moved on from. Only main and
+      # preview branches publish.
+      - name: Stop unless this commit is the head of its branch
         run: |
-          head="$(git rev-parse --verify refs/remotes/origin/main)"
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/preview/*) branch="${GITHUB_REF#refs/heads/}" ;;
+            *) echo "This run is for $GITHUB_REF. Only main and preview/<channel> publish." >&2; exit 1 ;;
+          esac
+          head="$(git rev-parse --verify "refs/remotes/origin/$branch")"
           if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "This run is for $GITHUB_SHA, but main is now at $head. Not publishing; the run for main's head publishes." >&2
+            echo "This run is for $GITHUB_SHA, but $branch is now at $head. Not publishing; the run for the head of $branch publishes." >&2
             exit 1
           fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -151,19 +242,27 @@ jobs:
       # credentials. The build runs the kit, tsx, esbuild and TypeScript from
       # this commit's lockfile, and the repository's own products.
       - run: npm ci --ignore-scripts
-      # The test job printed design mode (no Typst here).
+      # The test job printed design mode (no Typst here). The kit reads the
+      # channel from GITHUB_REF: plain names on main, the channel's on
+      # preview/<channel>, and an unknown channel is refused.
       - name: Build the releases from this checkout
         run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print
       - name: Check the releases as the publisher does
         run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check
+      # The role is the branch's: role-arn on main, preview-role-arn on a
+      # preview branch. The same script in both publish jobs.
       - name: Check the inputs
         env:
           ROLE_ARN: ${{ inputs.role-arn }}
+          PREVIEW_ROLE_ARN: ${{ inputs.preview-role-arn }}
           AWS_REGION_NAME: ${{ inputs.aws-region }}
           BUCKET: ${{ inputs.bucket }}
         run: |
           missing=""
-          [ -n "$ROLE_ARN" ] || missing="$missing DEFINITION_PUBLISH_ROLE_ARN"
+          case "$GITHUB_REF" in
+            refs/heads/main) [ -n "$ROLE_ARN" ] || missing="$missing DEFINITION_PUBLISH_ROLE_ARN" ;;
+            *) [ -n "$PREVIEW_ROLE_ARN" ] || missing="$missing DEFINITION_PREVIEW_PUBLISH_ROLE_ARN" ;;
+          esac
           [ -n "$AWS_REGION_NAME" ] || missing="$missing DEFINITION_AWS_REGION"
           [ -n "$BUCKET" ] || missing="$missing DEFINITION_BUCKET"
           if [ -n "$missing" ]; then
@@ -173,6 +272,81 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ inputs.role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+      - name: Publish
+        env:
+          DEFINITION_BUCKET: ${{ inputs.bucket }}
+        run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET"
+
+  # The same job as publish, for a preview branch: only its if, its
+  # environment and its role differ.
+  publish-preview:
+    name: Build, check and publish a preview channel to staging
+    needs: test
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && startsWith(github.ref, 'refs/heads/preview/') && inputs.preview-role-arn != ''
+    runs-on: ubuntu-latest
+    environment: staging-preview-pdfs
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # The full history, so that origin/<branch> is the branch's head as
+      # fetched now.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # A re-run of an old run, or a run that a later push overtook, must not
+      # publish a release that its branch has moved on from. Only main and
+      # preview branches publish.
+      - name: Stop unless this commit is the head of its branch
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/preview/*) branch="${GITHUB_REF#refs/heads/}" ;;
+            *) echo "This run is for $GITHUB_REF. Only main and preview/<channel> publish." >&2; exit 1 ;;
+          esac
+          head="$(git rev-parse --verify "refs/remotes/origin/$branch")"
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "This run is for $GITHUB_SHA, but $branch is now at $head. Not publishing; the run for the head of $branch publishes." >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      # No install scripts run on a runner that is about to hold AWS
+      # credentials. The build runs the kit, tsx, esbuild and TypeScript from
+      # this commit's lockfile, and the repository's own products.
+      - run: npm ci --ignore-scripts
+      # The test job printed design mode (no Typst here). The kit reads the
+      # channel from GITHUB_REF: plain names on main, the channel's on
+      # preview/<channel>, and an unknown channel is refused.
+      - name: Build the releases from this checkout
+        run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print
+      - name: Check the releases as the publisher does
+        run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check
+      # The role is the branch's: role-arn on main, preview-role-arn on a
+      # preview branch. The same script in both publish jobs.
+      - name: Check the inputs
+        env:
+          ROLE_ARN: ${{ inputs.role-arn }}
+          PREVIEW_ROLE_ARN: ${{ inputs.preview-role-arn }}
+          AWS_REGION_NAME: ${{ inputs.aws-region }}
+          BUCKET: ${{ inputs.bucket }}
+        run: |
+          missing=""
+          case "$GITHUB_REF" in
+            refs/heads/main) [ -n "$ROLE_ARN" ] || missing="$missing DEFINITION_PUBLISH_ROLE_ARN" ;;
+            *) [ -n "$PREVIEW_ROLE_ARN" ] || missing="$missing DEFINITION_PREVIEW_PUBLISH_ROLE_ARN" ;;
+          esac
+          [ -n "$AWS_REGION_NAME" ] || missing="$missing DEFINITION_AWS_REGION"
+          [ -n "$BUCKET" ] || missing="$missing DEFINITION_BUCKET"
+          if [ -n "$missing" ]; then
+            echo "Repository variables not set:$missing" >&2
+            exit 1
+          fi
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ inputs.preview-role-arn }}
           aws-region: ${{ inputs.aws-region }}
       - name: Publish
         env:
