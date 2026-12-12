@@ -3,7 +3,8 @@
    Commands that act on a repository use the nearest folder, at or above the
    current one, whose package.json has illustrata.sourceRepository, or the
    folder given with --root (src/root.ts). A product key is the name of a
-   folder under its products/ that has a product.ts (src/targets.ts). Where
+   folder under its products/ (or illustrata.productsFolder, src/layout.ts)
+   that has a product.ts (src/targets.ts). Where
    a command's product key is in square brackets, it may be left out: the
    command then acts on every product. USAGE below lists the commands;
    README.md and docs/WORKING.md describe them.
@@ -27,6 +28,7 @@ import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import type { CheckResult } from "./doctor.ts";
 import { approveFixtures } from "./fixtures.ts";
+import { productPath, productsFolderOf } from "./layout.ts";
 import { EXACT_VERSION, KIT_NAME, KIT_VERSION } from "./package.ts";
 import { findProjectRoot, projectRootAt, sourceRepositoryOf } from "./root.ts";
 import { checkSourceRepository, expectedRepositoryFromEnv, git, sourceCommitFor } from "./source.ts";
@@ -64,7 +66,7 @@ Products
   copy-typst [productKey] [--document <name>]
       Copy the kit's lib/review.typ into the document (no key: every product with review.ts)
   tool <name> [productKey]
-      Run products/<productKey>/tools/<name>.ts
+      Run products/<productKey>/tools/<name>.ts (or <productsFolder>/...)
 
 Releases
   verify-release <releaseDir>
@@ -128,13 +130,13 @@ async function buildOne(repoRoot: string, productKey: string, out: string | unde
 async function approveOne(repoRoot: string, productKey: string) {
   const product = await loadProduct(repoRoot, productKey);
   const productProblems = checkProduct(product);
-  if (productProblems.length) throw new Error(`products/${productKey}/product.ts:\n${productProblems.join("\n")}`);
+  if (productProblems.length) throw new Error(`${productPath(repoRoot, productKey)}/product.ts:\n${productProblems.join("\n")}`);
   const logic = await loadSourceLogic(repoRoot, productKey);
   const operation = fixtureOperation(product);
   const written = approveFixtures(productDirFor(repoRoot, productKey), product, logic, operation, (model) =>
     checkModel(product, operation, model).map((p) => `${p.path}: ${p.message}`),
   );
-  console.log(`Wrote ${written.length} approved models in products/${productKey}/fixtures/. Review the diff before committing.`);
+  console.log(`Wrote ${written.length} approved models in ${productPath(repoRoot, productKey)}/fixtures/. Review the diff before committing.`);
 }
 
 /** Runs npm, npx or gh in the repository (npm and npx are .cmd files on
@@ -230,7 +232,7 @@ export async function main(argv: string[]): Promise<void> {
         await approveOne(repoRoot, key);
         await runPrintCommand(repoRoot, "approve-pages", key, []);
       }
-      console.log("Read the whole diff (git diff products/*/fixtures) before committing: a changed number is a changed illustration.");
+      console.log(`Read the whole diff (git diff ${productsFolderOf(repoRoot)}/*/fixtures) before committing: a changed number is a changed illustration.`);
       return;
     }
     case "copy-typst": {
@@ -280,7 +282,7 @@ export async function main(argv: string[]): Promise<void> {
         return;
       }
       await registerTypeScript(repoRoot);
-      list(templateGuardProblems(await clientKeys(repoRoot)));
+      list(templateGuardProblems(await clientKeys(repoRoot), productsFolderOf(repoRoot)));
       console.log("No product has the template's client key.");
       return;
     }

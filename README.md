@@ -72,6 +72,26 @@ Pin an exact version: the workflows are called at the same version's tag.
 Mapping code may use only `num`, `design` and types. The build refuses any
 other kit module, any npm package and any file outside the repository.
 
+## Layout
+
+Products are in `products/<key>/`. A repository that also holds a client's
+screens (`@illustrata/client-sdk`) sets, in `package.json`:
+
+```json
+"illustrata": { "sourceRepository": "<owner>/<name>", "productsFolder": "pdf", "contractsFolder": "contracts", "importFence": true }
+```
+
+`productsFolder` moves the products (it is part of every release ID, so
+existing repositories keep `products`); `importFence` limits each product's
+imports to its own folder, `contractsFolder`, the kit, Node's modules and
+listed packages installed in `node_modules`, and the contracts folder's to
+itself. All three are optional and off by default. The kit's workflows take
+optional `typecheck-command` and `test-command` inputs (defaults
+`npm run typecheck`, `npm test`) so that a combined repository runs only
+its PDF side there.
+[docs/CLIENT_REPO_SETUP.md](docs/CLIENT_REPO_SETUP.md), "A repository that
+also holds screens".
+
 ## Workflows
 
 Client repositories call two reusable workflows of this repository at the
@@ -79,6 +99,11 @@ tag of their installed kit:
 [`client-ci.yml`](.github/workflows/client-ci.yml) (no AWS access) and
 [`publish-release.yml`](.github/workflows/publish-release.yml).
 [docs/PUBLISHING.md](docs/PUBLISHING.md) says what they do and why.
+`check-workflows` also accepts the UI toolkit's `client-ci.yml` and
+`publish-release.yml` at the installed UI toolkit's tag (a publish call only
+in a file run on a push to `main` and by hand, and never given a
+`DEFINITION_*` variable), without reading their other inputs, and refuses
+every other reusable workflow.
 
 ## Versions
 

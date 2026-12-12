@@ -48,6 +48,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { fixturesDir, jsonText, listCases, loadPreparedOn, runDesignCase } from "./fixtures.ts";
+import { productPath } from "./layout.ts";
 import { loadProduct, loadSourceLogic, productDirFor } from "./release.ts";
 import { loadReviewExport, type ReviewFileV1 } from "./review.ts";
 import type { AnyProductDefinition, DocumentDeclaration } from "./types.ts";
@@ -69,7 +70,7 @@ export function typstVersion(program = typstProgram()): string {
 export interface DocumentRef {
   name: string;
   declaration: DocumentDeclaration;
-  /** products/<key>/documents/<name>/ */
+  /** products/<key>/documents/<name>/ (the products folder: src/layout.ts) */
   dir: string;
 }
 
@@ -77,9 +78,9 @@ export interface DocumentRef {
 export function documentOf(repoRoot: string, product: Pick<AnyProductDefinition, "productKey" | "documents">, name?: string): DocumentRef {
   const names = Object.keys(product.documents);
   const chosen = name ?? (names.length === 1 ? names[0] : undefined);
-  if (!chosen) throw new Error(`products/${product.productKey} declares ${names.length} documents; name one with --document`);
+  if (!chosen) throw new Error(`${productPath(repoRoot, product.productKey)} declares ${names.length} documents; name one with --document`);
   const declaration = Object.hasOwn(product.documents, chosen) ? product.documents[chosen] : undefined;
-  if (!declaration) throw new Error(`products/${product.productKey} declares no document "${chosen}"`);
+  if (!declaration) throw new Error(`${productPath(repoRoot, product.productKey)} declares no document "${chosen}"`);
   return { name: chosen, declaration, dir: join(productDirFor(repoRoot, product.productKey), "documents", chosen) };
 }
 
@@ -348,7 +349,7 @@ function option(args: string[], name: string): string | undefined {
 export async function designModelText(repoRoot: string, productKey: string, caseName: string): Promise<string> {
   const productDir = productDirFor(repoRoot, productKey);
   const review = (await loadReviewExport(productDir)) as ReviewFileV1 | null;
-  if (review === null) throw new Error(`products/${productKey} has no review.ts, so it has no design mode`);
+  if (review === null) throw new Error(`${productPath(repoRoot, productKey)} has no review.ts, so it has no design mode`);
   const product = await loadProduct(repoRoot, productKey);
   const logic = await loadSourceLogic(repoRoot, productKey);
   return jsonText(runDesignCase(product, logic, review.operation, productDir, caseName, loadPreparedOn(productDir), review.placeholder));
@@ -386,5 +387,5 @@ export async function runPrintCommand(repoRoot: string, command: string, target:
   for (const { caseName, text } of results) {
     writeFileSync(pagesPath(productDir, caseName, doc.name), jsonText({ document: doc.name, pageCount: text.pageCount, pages: text.pages }));
   }
-  console.log(`Wrote ${results.length} page-text files in products/${target}/fixtures/. Review the diff before committing.`);
+  console.log(`Wrote ${results.length} page-text files in ${productPath(repoRoot, target)}/fixtures/. Review the diff before committing.`);
 }

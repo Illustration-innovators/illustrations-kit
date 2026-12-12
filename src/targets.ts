@@ -1,7 +1,9 @@
 /* Which products a command acts on, and the command-line arguments that say
    so. Used by src/cli.ts; kept apart from it so the tests can call it.
 
-   A product is a folder under products/ that has a product.ts. Commands
+   A product is a folder under products/ (or the folder package.json's
+   illustrata.productsFolder names, src/layout.ts) that has a product.ts.
+   Commands
    take the product key as their first argument and, when it is left out:
    - build-release, approve-fixtures, approve-pages and tool act on every
      product (tool: every product that has the tool);
@@ -9,12 +11,13 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { productsFolderOf } from "./layout.ts";
 
 const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** Every folder under products/ with a product.ts, sorted. */
+/** Every folder under the products folder with a product.ts, sorted. */
 function productFolders(repoRoot: string): string[] {
-  const dir = join(repoRoot, "products");
+  const dir = join(repoRoot, productsFolderOf(repoRoot));
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(dir, e.name, "product.ts")))
@@ -34,7 +37,7 @@ const productList = (keys: string[]) => (keys.length ? keys.join(", ") : "none")
 /** The named product, refused unless it is one of the products. */
 export function checkProductKey(repoRoot: string, key: string): string {
   const keys = listProducts(repoRoot);
-  if (!keys.includes(key)) throw new Error(`There is no product "${key}" (products/${key}/product.ts). Products: ${productList(keys)}`);
+  if (!keys.includes(key)) throw new Error(`There is no product "${key}" (${productsFolderOf(repoRoot)}/${key}/product.ts). Products: ${productList(keys)}`);
   return key;
 }
 
@@ -42,7 +45,7 @@ export function checkProductKey(repoRoot: string, key: string): string {
 export function productsFor(repoRoot: string, key: string | undefined): string[] {
   if (key !== undefined) return [checkProductKey(repoRoot, key)];
   const keys = listProducts(repoRoot);
-  if (!keys.length) throw new Error("There are no products: no products/<key>/product.ts");
+  if (!keys.length) throw new Error(`There are no products: no ${productsFolderOf(repoRoot)}/<key>/product.ts`);
   return keys;
 }
 
@@ -100,10 +103,11 @@ export function toolTargets(repoRoot: string, positionals: string[]): { tool: st
   const [tool, key, ...extra] = positionals;
   if (!tool || extra.length) throw new Error("Usage: tool <name> [productKey]");
   if (!KEY.test(tool)) throw new Error(`"${tool}" is not a tool name`);
-  const has = (k: string) => existsSync(join(repoRoot, "products", k, "tools", `${tool}.ts`));
+  const folder = productsFolderOf(repoRoot);
+  const has = (k: string) => existsSync(join(repoRoot, folder, k, "tools", `${tool}.ts`));
   if (key !== undefined) {
     checkProductKey(repoRoot, key);
-    if (!has(key)) throw new Error(`products/${key}/tools/${tool}.ts does not exist`);
+    if (!has(key)) throw new Error(`${folder}/${key}/tools/${tool}.ts does not exist`);
     return { tool, productKeys: [key] };
   }
   const productKeys = listProducts(repoRoot).filter(has);

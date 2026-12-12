@@ -43,6 +43,7 @@ not ask. If the command is refused, run `npm ci`; never drop the flag.
 | `fixtures/` | Saved cases, approved models and page text |
 | `tests/`, `tools/`, `docs/`, `README.md` | The product's own |
 | `package.json` `illustrata.sourceRepository` | This repository's `<owner>/<name>` on GitHub, letter case included. A release published with a wrong one cannot be corrected |
+| `package.json` `illustrata.productsFolder`, `contractsFolder`, `importFence` | In a repository that also holds screens: the products are in `pdf/<key>/` instead of `products/<key>/` (read `products/` as that folder throughout); a product imports only from its own folder, `contracts/`, the kit, Node's modules and listed packages installed in `node_modules`, never `react`, `react-dom` or `@illustrata/client-sdk`; `contracts/` imports only `contracts/` (no packages, no Node modules). Never change these in an existing repository without being asked: renaming the folder changes every release ID |
 
 `dist/`, approved models, page text, `lib/review.typ` and `printable.ts` are
 written by commands, never by hand. Do not commit `dist/`.

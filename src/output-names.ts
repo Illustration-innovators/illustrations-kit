@@ -57,7 +57,7 @@
    any output beyond the declared ones. */
 
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { listCases, loadCase, loadCase2 } from "./fixtures.ts";
 import { own, runOrderOf, runtimeContractOf } from "./runs.ts";
@@ -249,7 +249,8 @@ export function outputNamesFor(
   raw: unknown,
   productDir: string,
 ): { tables: OutputNamesByWorkbook; problems: string[]; warnings: string[] } {
-  const file = `products/${product.productKey}/${RESPONSE_FILE}`;
+  // The products folder is the one productDir is in (src/layout.ts).
+  const file = `${basename(dirname(resolve(productDir)))}/${product.productKey}/${RESPONSE_FILE}`;
   if (!isObject(raw)) return { tables: {}, problems: [`${file}: outputNames must be an object`], warnings: [] };
   const proto = prototypeProblem(`${file}: outputNames`, raw);
   if (proto !== null) return { tables: {}, problems: [proto], warnings: [] };

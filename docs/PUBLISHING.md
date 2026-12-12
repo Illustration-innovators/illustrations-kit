@@ -248,12 +248,55 @@ free:
   `publish-release.yml` with exactly `contents: read` and
   `id-token: write`, the `DEFINITION_PUBLISH_ENABLED` switch and the three
   `DEFINITION_*` variables as its inputs;
+- `ci.yml` may leave out `concurrency`, or set it to
+  `group: ci-${{ github.ref }}` or `group: pdf-ci-${{ github.ref }}` (for
+  a repository whose screens' CI caller uses `ci-`), with
+  `cancel-in-progress: true`;
 - both at the tag of the installed kit, `v<version>`
-  (`npx --no-install illustrations sync` sets it).
+  (`npx --no-install illustrations sync` sets it);
+- either may add `typecheck-command` and `test-command` under `with`, as
+  literal text without `${{ }}`. Only the job without AWS access runs them.
+
+A repository that also holds screens may call the UI toolkit's
+(`@illustrata/client-sdk`) two documented reusable workflows, from any
+number of jobs and files:
+
+- `Illustration-innovators/client-sdk/.github/workflows/client-ci.yml@v<version>`
+- `Illustration-innovators/client-sdk/.github/workflows/publish-release.yml@v<version>`
+
+where `<version>` is the installed UI toolkit's (`node_modules`, or else the
+exact version `package.json` pins; with neither, the call is refused). Their
+inputs (`with`) belong to the UI toolkit, and a change to them must not need
+a release of this kit, so this check does not judge what they are. It only
+guards against one mistake, handing a UI publish job the PDF side's role,
+region, bucket or switch: each input of a publish call must be literal text
+(no `${{`) or exactly `${{ vars.<NAME> }}` with a name that does not start
+with `DEFINITION_` (any letter case), and nothing in the job's `strategy`
+may name a `DEFINITION_` variable. That is a mistake guard; what the role
+trusts is the boundary. What it does check on these calls:
+
+- the tag, `v<version>`;
+- the job's keys: only `name`, `if`, `needs`, `uses`, `with`,
+  `permissions`, `strategy` and `concurrency`;
+- no secrets anywhere;
+- permissions by name, never `write-all` and never `id-token` at workflow
+  level; no `id-token: write` on the CI call;
+- a file with a publish call runs only on a push to `main`
+  (`on: push: branches: - main`, no other branch or filter) and,
+  optionally, `workflow_dispatch`: no `pull_request`, `schedule` or other
+  trigger, and not by hand alone.
+
+That is all this check covers. A manual run can start from any branch, so
+the remaining guard for the UI publish job is the GitHub environment its
+role trusts, limited to `main` (the same rule as `staging-candidates` for
+the PDF products). The UI toolkit's other reusable workflows are refused;
+`pr-screenshots.yml` is not needed, because the UI toolkit's
+`client-ci.yml` takes the screenshots.
 
 No other job may hold cloud credentials (`id-token: write`,
-configure-aws-credentials or a `role-to-assume`), and no other reusable
-workflow may be called.
+configure-aws-credentials or a `role-to-assume`): only the job that calls
+the kit's `publish-release.yml` and jobs that call the UI toolkit's. No
+other reusable workflow may be called.
 
 A repository may have small workflows of its own. In every workflow the
 check refuses an action not pinned to a full commit SHA with a `# vX.Y.Z`

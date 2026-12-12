@@ -22,6 +22,7 @@ import { jsonText } from "./fixtures.ts";
 import { BLANK_DISPLAY } from "./num.ts";
 import { documentOf, pdfText, printModelBytes, reviewElementProblems, reviewElements } from "./print.ts";
 import { readGolden } from "./fixtures.ts";
+import { productPath } from "./layout.ts";
 import type { DesignModel } from "./release.ts";
 import type { ReviewFileV1 } from "./review.ts";
 import type { AnyProductDefinition, Model } from "./types.ts";
@@ -94,6 +95,6 @@ export async function checkDesignPrints(repoRoot: string, product: AnyProductDef
     if (result.problems.length) failures.push(`case ${label}:\n  ${result.problems.join("\n  ")}`);
     else summary.push(`${label} (${result.pageCount} pages, ${result.elements} elements)`);
   }
-  if (failures.length) throw new Error(`Design mode does not print for products/${product.productKey}:\n${failures.join("\n")}`);
+  if (failures.length) throw new Error(`Design mode does not print for ${productPath(repoRoot, product.productKey)}:\n${failures.join("\n")}`);
   return summary;
 }

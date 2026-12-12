@@ -4,6 +4,7 @@
    client. The template repository itself is exempt (--template, or
    ILLUSTRATA_IS_TEMPLATE=true, which client-ci.yml sets from GitHub). */
 
+import { DEFAULT_PRODUCTS_FOLDER } from "./layout.ts";
 import { loadProduct } from "./release.ts";
 import { listProducts } from "./targets.ts";
 
@@ -19,5 +20,5 @@ export async function clientKeys(repoRoot: string): Promise<{ productKey: string
 }
 
 /** A problem for each product that still has the template's client key. */
-export const templateGuardProblems = (keys: readonly { productKey: string; clientKey: string }[]) =>
-  keys.filter((k) => k.clientKey === TEMPLATE_CLIENT_KEY).map((k) => `products/${k.productKey} still has the template's client key "${TEMPLATE_CLIENT_KEY}": run the template's set-up (npm run init)`);
+export const templateGuardProblems = (keys: readonly { productKey: string; clientKey: string }[], productsFolder = DEFAULT_PRODUCTS_FOLDER) =>
+  keys.filter((k) => k.clientKey === TEMPLATE_CLIENT_KEY).map((k) => `${productsFolder}/${k.productKey} still has the template's client key "${TEMPLATE_CLIENT_KEY}": run the template's set-up (npm run init)`);

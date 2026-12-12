@@ -6,7 +6,9 @@ the format that this version of the kit builds. The portal checks every
 release against its own rules and refuses one that breaks them; where the
 portal and this file differ, the portal is right and this file is wrong.
 
-Paths such as `products/<key>/` are in the client's repository. `src/...`
+Paths such as `products/<key>/` are in the client's repository (`pdf/<key>/`
+in one that sets `illustrata.productsFolder`; the folder's name is written
+into `logic.mjs`, so it is part of the release ID). `src/...`
 and `tests/...` are in the kit's own repository, for those changing the kit;
 `docs/...` is this folder, `node_modules/@illustrata/illustrations-kit/docs/`.
 The examples use two made-up products: `fixed-annuity` (one Coherent call,

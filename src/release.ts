@@ -51,6 +51,8 @@ import { loadResponseExports, outputNamesFor, RESPONSE_FILE, writtenTableProblem
 import { responseDataFor, writtenResponseDataProblems, type ResponseDataTable } from "./response-data.ts";
 import { NAME, orderProblems, own, runOrderOf, runOutputs, runtimeContractOf, serviceOrderOf, servicesAndRunsProblems, unknownKeyProblems } from "./runs.ts";
 import { BLANK_DISPLAY, type Num } from "./num.ts";
+import { fencedBundleInputs, importFenceProblems } from "./import-fence.ts";
+import { productPath, productsFolderOf, repoLayout } from "./layout.ts";
 import { ESBUILD_VERSION } from "./package.ts";
 import { caseFor } from "./placeholders.ts";
 import { fillRevealedSamples, inputShown, loadReviewExport, REVIEW_FILE, REVIEW_JSON, reviewJson, reviewProblems, type ReviewFileV1, type ReviewTarget } from "./review.ts";
@@ -112,12 +114,14 @@ export function releaseIdFor(files: FileEntry[]): string {
 
 /* ---------- the product ---------- */
 
-export const productDirFor = (repoRoot: string, productKey: string) => join(repoRoot, "products", productKey);
+/** products/<key>/, or <productsFolder>/<key>/ when package.json names
+ *  another folder (src/layout.ts). */
+export const productDirFor = (repoRoot: string, productKey: string) => join(repoRoot, productsFolderOf(repoRoot), productKey);
 
 export async function loadProduct(repoRoot: string, productKey: string): Promise<AnyProductDefinition> {
   const mod = (await import(pathToFileURL(join(productDirFor(repoRoot, productKey), "product.ts")).href)) as { default: AnyProductDefinition };
   const product = mod.default;
-  if (product.productKey !== productKey) throw new Error(`products/${productKey}/product.ts declares productKey "${product.productKey}"`);
+  if (product.productKey !== productKey) throw new Error(`${productPath(repoRoot, productKey)}/product.ts declares productKey "${product.productKey}"`);
   return product;
 }
 
@@ -214,20 +218,24 @@ export function responseFileReached(repoRoot: string, productDir: string, inputs
   return null;
 }
 
-/** Bundles products/<key>/logic.ts into one ES module. Nothing is external.
+/** Bundles products/<key>/logic.ts (<productsFolder>/<key>/logic.ts) into
+ *  one ES module. Nothing is external.
  *  The repository root (two levels above productDir, as a real path) is
  *  esbuild's working directory, so the module comments it writes, and the
  *  release ID, do not depend on the directory the build was started from;
  *  the kit's own modules are labelled the same wherever it is installed
  *  (src/bundle.ts). Refuses a bundled source file with a carriage return, a
  *  bundle that includes the product's response.ts or review.ts, and any
- *  file that is neither the repository's nor the kit's num or design. */
+ *  file that is neither the repository's nor the kit's num or design. With
+ *  the import fence on (src/layout.ts), also any repository file outside
+ *  the product's folder and the contracts folder. */
 export async function bundleLogic(productDirGiven: string): Promise<string> {
   // esbuild's version decides bytes of logic.mjs, and so the release ID. An
   // npm "overrides" entry in the repository could replace it.
   if (esbuildVersion !== ESBUILD_VERSION) throw new Error(`The kit needs esbuild ${ESBUILD_VERSION} and got ${esbuildVersion}; another version can change every release ID. Remove whatever replaces it (package.json "overrides") and run npm ci.`);
   const repoRoot = realpathSync.native(resolve(productDirGiven, "..", ".."));
-  const productDir = join(repoRoot, "products", basename(resolve(productDirGiven)));
+  const layout = repoLayout(repoRoot);
+  const productDir = join(repoRoot, layout.productsFolder, basename(resolve(productDirGiven)));
   const result = await build({
     absWorkingDir: repoRoot,
     metafile: true,
@@ -269,7 +277,11 @@ export async function bundleLogic(productDirGiven: string): Promise<string> {
     );
   }
   const foreign = bundledFileProblems(repoRoot, result.metafile);
-  if (foreign.length) throw new Error(`products/${basename(productDir)}/logic.ts reaches files that may not go into logic.mjs:\n${foreign.join("\n")}`);
+  if (foreign.length) throw new Error(`${layout.productsFolder}/${basename(productDir)}/logic.ts reaches files that may not go into logic.mjs:\n${foreign.join("\n")}`);
+  if (layout.importFence) {
+    const fenced = fencedBundleInputs(repoRoot, productDir, layout, Object.keys(result.metafile.inputs));
+    if (fenced.length) throw new Error(`${layout.productsFolder}/${basename(productDir)}/logic.ts reaches files outside the product's folder${layout.contractsFolder ? ` and ${layout.contractsFolder}/` : ""} (the import fence, package.json's illustrata.importFence):\n${fenced.join("\n")}`);
+  }
   const sources = Object.keys(result.metafile.inputs).map((path) => ({ path, bytes: readFileSync(resolve(repoRoot, path)) }));
   const crlf = carriageReturnProblems(sources);
   if (crlf.length) throw new Error(`Bundled sources with CRLF line endings:\n${crlf.join("\n")}`);
@@ -917,9 +929,12 @@ export async function buildRelease(args: {
 }): Promise<BuiltRelease> {
   const { repoRoot, productKey } = args;
   const productDir = productDirFor(repoRoot, productKey);
+  const where = productPath(repoRoot, productKey);
+  const fence = await importFenceProblems(repoRoot, productKey);
+  if (fence.length) throw new Error(`${where} imports from outside what the import fence allows (package.json's illustrata.importFence):\n${fence.join("\n")}`);
   const product = await loadProduct(repoRoot, productKey);
   const productProblems = checkProduct(product);
-  if (productProblems.length) throw new Error(`products/${productKey}/product.ts:\n${productProblems.join("\n")}`);
+  if (productProblems.length) throw new Error(`${where}/product.ts:\n${productProblems.join("\n")}`);
   if (args.sourceCommit !== null && !/^[a-f0-9]{40}$/.test(args.sourceCommit)) throw new Error("sourceCommit must be 40 lower-case hex characters or null");
 
   // logic.mjs: bundle, scan, load and run every saved case through it.
@@ -934,7 +949,7 @@ export async function buildRelease(args: {
   // against the declarations and the saved cases. Empty writes nothing.
   const responseExports = await loadResponseExports(productDir);
   const names = outputNamesFor(product, responseExports.outputNames, productDir);
-  if (names.problems.length) throw new Error(`products/${productKey}/${RESPONSE_FILE} breaks the rename rules:\n${names.problems.join("\n")}`);
+  if (names.problems.length) throw new Error(`${where}/${RESPONSE_FILE} breaks the rename rules:\n${names.problems.join("\n")}`);
   const outputNames = names.tables;
 
   const files: { path: string; bytes: Uint8Array }[] = [{ path: "logic.mjs", bytes: Buffer.from(logicCode, "utf8") }];
@@ -960,8 +975,8 @@ export async function buildRelease(args: {
   // response.ts: the optional list of model values the JSON answer
   // returns, every path checked against every saved case's model (the
   // portal answers 500 when one does not resolve). Empty writes nothing.
-  const data = responseDataFor(product, responseExports.responseData, models);
-  if (data.problems.length) throw new Error(`products/${productKey}/${RESPONSE_FILE} breaks the responseData rules:\n${data.problems.join("\n")}`);
+  const data = responseDataFor(product, responseExports.responseData, models, productsFolderOf(repoRoot));
+  if (data.problems.length) throw new Error(`${where}/${RESPONSE_FILE} breaks the responseData rules:\n${data.problems.join("\n")}`);
   const responseData = data.table;
   files.push({ path: "contract.json", bytes: Buffer.from(jsonText(contractJson(product, outputNames, responseData)), "utf8") });
 
@@ -975,19 +990,19 @@ export async function buildRelease(args: {
   const reviewWarnings: string[] = [];
   if (reviewExport !== null) {
     const problems = reviewProblems(reviewExport, reviewTargetOf(product, cases));
-    if (problems.length) throw new Error(`products/${productKey}/${REVIEW_FILE} breaks the review rules:\n${problems.join("\n")}`);
+    if (problems.length) throw new Error(`${where}/${REVIEW_FILE} breaks the review rules:\n${problems.join("\n")}`);
     review = reviewJson(reviewExport as ReviewFileV1);
     files.push({ path: REVIEW_JSON, bytes: Buffer.from(jsonText(review), "utf8") });
     const fonts = blankFontProblems(files, review.document);
-    if (fonts.length) throw new Error(`products/${productKey}: design mode prints blanks as an em dash (U+2014), which the fonts must have:\n${fonts.join("\n")}`);
+    if (fonts.length) throw new Error(`${where}: design mode prints blanks as an em dash (U+2014), which the fonts must have:\n${fonts.join("\n")}`);
     const kept = keepColumnProblems(review, product, productDir, cases);
-    if (kept.errors.length) throw new Error(`products/${productKey}/${REVIEW_FILE}: keepColumns names a column no saved case has:\n${kept.errors.join("\n")}`);
+    if (kept.errors.length) throw new Error(`${where}/${REVIEW_FILE}: keepColumns names a column no saved case has:\n${kept.errors.join("\n")}`);
     reviewWarnings.push(...kept.warnings.map((w) => `${REVIEW_FILE}: ${w}`));
     const missing = baseFieldProblems(product, review, productDir);
-    if (missing.length) throw new Error(`products/${productKey}/${REVIEW_FILE}: every review input must be in every base case's request, so the review tool starts from the saved values:\n${missing.join("\n")}`);
+    if (missing.length) throw new Error(`${where}/${REVIEW_FILE}: every review input must be in every base case's request, so the review tool starts from the saved values:\n${missing.join("\n")}`);
     designModels.push(...designModelsFor(product, logic, review, productDir, cases));
     const reveal = revealProblems(product, logic, review, productDir);
-    if (reveal.length) throw new Error(`products/${productKey}/${REVIEW_FILE}: a field the review tool shows after a change has no usable sample:\n${reveal.join("\n")}`);
+    if (reveal.length) throw new Error(`${where}/${REVIEW_FILE}: a field the review tool shows after a change has no usable sample:\n${reveal.join("\n")}`);
   }
   const crlf = carriageReturnProblems(files);
   if (crlf.length) throw new Error(`Release files with CRLF line endings:\n${crlf.join("\n")}`);

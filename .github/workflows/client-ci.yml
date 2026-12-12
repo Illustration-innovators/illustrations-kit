@@ -10,6 +10,17 @@
 #       permissions:
 #         contents: read
 #
+# Optional inputs: typecheck-command and test-command (defaults
+# npm run typecheck and npm test). A repository that also holds screens
+# passes its PDF side's, for example:
+#
+#       with:
+#         typecheck-command: npm run pdf:typecheck
+#         test-command: npm run pdf:test
+#
+# Each is run with bash -c from an environment variable, never written into
+# the script; empty or spaces mean the default.
+#
 # It checks the set-up (doctor: client keys, workflows, AGENTS.md, root
 # files, design suites, Typst), types and tests, then builds every release
 # and checks it as the publisher would. No AWS access and no secrets. Typst
@@ -18,6 +29,15 @@ name: Illustrations CI
 
 on:
   workflow_call:
+    inputs:
+      typecheck-command:
+        description: The repository's type check. A repository that also holds screens passes its PDF side's, for example npm run pdf:typecheck. Empty or spaces mean the default.
+        type: string
+        default: npm run typecheck
+      test-command:
+        description: The repository's tests. A repository that also holds screens passes its PDF side's, for example npm run pdf:test. Empty or spaces mean the default.
+        type: string
+        default: npm test
 
 permissions: {}
 
@@ -43,8 +63,22 @@ jobs:
         env:
           ILLUSTRATA_IS_TEMPLATE: ${{ github.event.repository.is_template }}
         run: npx --no-install illustrations doctor
-      - run: npm run typecheck
-      - run: npm test
+      - name: Type check (typecheck-command)
+        env:
+          TYPECHECK_COMMAND: ${{ inputs.typecheck-command }}
+        run: |
+          command="$TYPECHECK_COMMAND"
+          if [ -z "${command//[[:space:]]/}" ]; then command="npm run typecheck"; fi
+          echo "> $command"
+          bash -eo pipefail -c "$command"
+      - name: Tests (test-command)
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          command="$TEST_COMMAND"
+          if [ -z "${command//[[:space:]]/}" ]; then command="npm test"; fi
+          echo "> $command"
+          bash -eo pipefail -c "$command"
       - name: Build the releases
         run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases"
       - name: Check the releases as the publisher does

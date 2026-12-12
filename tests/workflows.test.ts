@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { checkClientWorkflows, checkCredentialedCommand, checkCredentialedScript, checkWorkflow, clientRules, normalizeRun, type WorkflowRules } from "../src/check-workflows.ts";
+import { checkClientWorkflows, checkCredentialedCommand, checkCredentialedScript, checkWorkflow, clientRules, normalizeRun, uiToolkitVersion, type WorkflowRules } from "../src/check-workflows.ts";
 import { KIT_VERSION } from "../src/package.ts";
 import { kitRoot } from "./helpers.ts";
 
@@ -300,6 +300,38 @@ describe("the cases that fooled the earlier check", () => {
   });
 });
 
+/** The run script of a step that runs a command input, read from env. */
+const commandScript = (env: string, fallback: string) =>
+  `command="$${env}"\nif [ -z "\${command//[[:space:]]/}" ]; then command="${fallback}"; fi\necho "> $command"\nbash -eo pipefail -c "$command"\n`;
+
+describe("the command inputs", () => {
+  type Step = { name?: string; run?: string; env?: Record<string, string> };
+  for (const file of ["client-ci.yml", "publish-release.yml"]) {
+    it(`${file} takes typecheck-command and test-command, with today's commands as defaults, and runs them from env`, () => {
+      const wf = parse(readWorkflow(file)) as { on: { workflow_call: { inputs: Record<string, { type: string; default?: string; required?: boolean }> } }; jobs: Record<string, { steps: Step[] }> };
+      const inputs = wf.on.workflow_call.inputs;
+      expect([inputs["typecheck-command"], inputs["test-command"]].map((i) => [i?.type, i?.default, i?.required])).toStrictEqual([["string", "npm run typecheck", undefined], ["string", "npm test", undefined]]);
+      const job = file === "client-ci.yml" ? wf.jobs.verify! : wf.jobs.test!;
+      expect(job.steps.find((s) => s.env?.TYPECHECK_COMMAND)).toStrictEqual({ name: "Type check (typecheck-command)", env: { TYPECHECK_COMMAND: "${{ inputs.typecheck-command }}" }, run: commandScript("TYPECHECK_COMMAND", "npm run typecheck") });
+      expect(job.steps.find((s) => s.env?.TEST_COMMAND)).toStrictEqual({ name: "Tests (test-command)", env: { TEST_COMMAND: "${{ inputs.test-command }}" }, run: commandScript("TEST_COMMAND", "npm test") });
+      // No expression in any script: the commands arrive only through env.
+      for (const s of job.steps) expect(s.run ?? "").not.toContain("${{");
+    });
+  }
+
+  it("never reach the publish job, which can hold AWS credentials", () => {
+    const wf = parse(readWorkflow("publish-release.yml")) as { jobs: { publish: unknown } };
+    expect(JSON.stringify(wf.jobs.publish)).not.toMatch(/typecheck-command|test-command|TYPECHECK_COMMAND|TEST_COMMAND/);
+  });
+
+  it("run the default for an empty or blank input, and the given command otherwise", () => {
+    const run = (value: string) => execFileSync("bash", ["-c", commandScript("TEST_COMMAND", "echo default")], { env: { ...process.env, TEST_COMMAND: value }, encoding: "utf8" });
+    expect(run("")).toBe("> echo default\ndefault\n");
+    expect(run("  \t ")).toBe("> echo default\ndefault\n");
+    expect(run("echo given")).toBe("> echo given\ngiven\n");
+  });
+});
+
 describe("the reusable publish workflow", () => {
   type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown> };
   type Job = { if?: string; needs?: string; permissions?: Record<string, string>; environment?: string; steps: Step[] };
@@ -310,7 +342,7 @@ describe("the reusable publish workflow", () => {
 
   it("takes exactly the role, region and bucket, grants nothing at workflow level, and runs one publish at a time without cancelling one", () => {
     expect(Object.keys(release.on)).toStrictEqual(["workflow_call"]);
-    expect(Object.entries(release.on.workflow_call.inputs).map(([name, i]) => [name, i.required])).toStrictEqual([["role-arn", true], ["aws-region", true], ["bucket", true]]);
+    expect(Object.entries(release.on.workflow_call.inputs).map(([name, i]) => [name, i.required])).toStrictEqual([["role-arn", true], ["aws-region", true], ["bucket", true], ["typecheck-command", undefined], ["test-command", undefined]]);
     expect(release.permissions).toStrictEqual({});
     expect(release.concurrency).toStrictEqual({ group: "illustrations-kit-publish-${{ github.ref }}", "cancel-in-progress": false });
   });
@@ -326,8 +358,8 @@ describe("the reusable publish workflow", () => {
       "npm ci --ignore-scripts",
       "bash node_modules/@illustrata/illustrations-kit/scripts/install-typst.sh",
       "npx --no-install illustrations doctor",
-      "npm run typecheck",
-      "npm test",
+      commandScript("TYPECHECK_COMMAND", "npm run typecheck"),
+      commandScript("TEST_COMMAND", "npm test"),
       'npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases"',
     ]);
     expect(publish.needs).toBe("test");
@@ -476,7 +508,7 @@ jobs:
   });
 
   it.each([
-    ["another version", "@v1.2.3", "@v1.2.2", /^job release calls publish-release\.yml@v1\.2\.2, but the installed kit is v1\.2\.3; run npx --no-install illustrations sync$/],
+    ["another version", "@v1.2.3", "@v1.2.2", /^job release calls publish-release\.yml at "v1\.2\.2", but the installed kit is v1\.2\.3; run npx --no-install illustrations sync$/],
     ["a branch", "@v1.2.3", "@main", /but the installed kit is v1\.2\.3/],
     ["more permissions", "      id-token: write\n", "      id-token: write\n      packages: write\n", /the job that calls publish-release\.yml must have permissions exactly \{"contents":"read","id-token":"write"\}$/],
     ["fewer permissions", "      id-token: write\n", "", /must have permissions exactly/],
@@ -484,6 +516,8 @@ jobs:
     ["secrets passed on", "    with:\n", "    secrets: inherit\n    with:\n", /passes secrets/],
     ["a secret as an input", "vars.DEFINITION_BUCKET", "secrets.DEFINITION_BUCKET", /reads a secret/],
     ["a value written out", "${{ vars.DEFINITION_AWS_REGION }}", "us-east-1", /must have with exactly \{"role-arn":/],
+    ["an input left out", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n", "", /must have with exactly \{"role-arn":.*, and may add typecheck-command and test-command$/],
+    ["another input", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n      tool-dir: x\n", /^the job that calls publish-release\.yml may not have with "tool-dir"; its with may hold only role-arn, aws-region, bucket, typecheck-command, test-command$/],
     ["no switch", "    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'\n", "", /must have if exactly "vars\.DEFINITION_PUBLISH_ENABLED == 'true'"$/],
     ["another switch", "== 'true'", "!= 'false'", /must have if exactly/],
     ["another branch", "      - main\n", "      - main\n      - staging\n", /must have on exactly \{"push":\{"branches":\["main"\]\},"workflow_dispatch":null\}$/],
@@ -503,7 +537,10 @@ jobs:
   it.each([
     ["more permissions", "      contents: read\n", "      contents: write\n", /^the job that calls client-ci\.yml must have permissions exactly \{"contents":"read"\}$/],
     ["an id-token", "      contents: read\n", "      contents: read\n      id-token: write\n", /must have permissions exactly/],
-    ["inputs", "    permissions:\n", "    with:\n      a: b\n    permissions:\n", /^the job that calls client-ci\.yml may not have "with"$/],
+    ["another input", "    permissions:\n", "    with:\n      a: b\n    permissions:\n", /^the job that calls client-ci\.yml may not have with "a"; its with may hold only typecheck-command, test-command$/],
+    ["a command that is not text", "    permissions:\n", "    with:\n      test-command:\n        - npm test\n    permissions:\n", /^the job that calls client-ci\.yml: test-command must be text, the command to run$/],
+    ["a command from an expression", "    permissions:\n", "    with:\n      test-command: \${{ github.event.pull_request.title }}\n    permissions:\n", /^the job that calls client-ci\.yml: test-command must be the command itself, without \$\{\{ \}\} expressions$/],
+    ["inputs that are not a mapping", "    permissions:\n", "    with: npm test\n    permissions:\n", /^the job that calls client-ci\.yml: with must be a mapping; its with may hold only typecheck-command, test-command$/],
     ["a job name of its own, which renames the check", "    permissions:\n", "    name: Checks\n    permissions:\n", /^the job that calls client-ci\.yml may not have "name"$/],
     ["a condition", "    permissions:\n", "    if: github.actor != 'x'\n    permissions:\n", /may not have "if"/],
     ["a renamed job", "  ci:\n", "  checks:\n", /must have one job, named ci \(it has checks\)/],
@@ -518,6 +555,21 @@ jobs:
     expect(withCi(replaced(from, to)).join("\n")).toMatch(new RegExp(message.source, "m"));
   });
 
+  it("may use the pdf-ci- concurrency group, for a repository whose screens' CI uses ci-", () => {
+    expect(withCi(replaced("group: ci-${{ github.ref }}", "group: pdf-ci-${{ github.ref }}"))).toStrictEqual([]);
+    expect(withCi(replaced("group: ci-${{ github.ref }}", "group: ui-ci-${{ github.ref }}"))).toStrictEqual([
+      'a workflow that calls client-ci.yml must have concurrency exactly {"group":"ci-${{ github.ref }}","cancel-in-progress":true} or {"group":"pdf-ci-${{ github.ref }}","cancel-in-progress":true}, or none',
+    ]);
+    expect(withCi(replaced("cancel-in-progress: true", "cancel-in-progress: false"))[0]).toMatch(/must have concurrency exactly/);
+  });
+
+  it("may pass the commands for the type check and the tests", () => {
+    const commands = "      typecheck-command: npm run pdf:typecheck\n      test-command: npm run pdf:test\n";
+    expect(withCi(replaced("    permissions:\n", `    with:\n${commands}    permissions:\n`))).toStrictEqual([]);
+    expect(withRelease(replaced("      bucket: ${{ vars.DEFINITION_BUCKET }}\n", `      bucket: \${{ vars.DEFINITION_BUCKET }}\n${commands}`))).toStrictEqual([]);
+    expect(withCi(replaced("    permissions:\n", '    with:\n      test-command: "  "\n    permissions:\n'))).toStrictEqual([]);
+  });
+
   it("may name the workflow, order its keys and leave out CI's concurrency", () => {
     expect(withCi((text) => text.replace("name: CI\n", "").replace(/concurrency:\n.*\n.*\n/, ""))).toStrictEqual([]);
     expect(withRelease((text) => `${text.replace("name: Release\n", "").replace("permissions: {}\n", "")}permissions: {}\nname: Publish\n`)).toStrictEqual([]);
@@ -525,11 +577,195 @@ jobs:
 
   it("refuse any other reusable workflow, and any other job that can hold cloud credentials", () => {
     const job = (body: string) => check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "x.yml": `on:\n  push:\npermissions: {}\njobs:\n  x:\n${body}` });
-    expect(job(`    uses: org/repo/.github/workflows/x.yml@${"0".repeat(40)} # v1.0.0\n`)[0]).toMatch(/only the kit's client-ci\.yml and publish-release\.yml may be called/);
-    expect(job(`    uses: ${CALL}/npm-publish.yml@v1.2.3\n`)[0]).toMatch(/only the kit's client-ci\.yml and publish-release\.yml may be called/);
-    const credentials = /^job x can hold cloud credentials .*; only the job that calls publish-release\.yml may$/;
+    expect(job(`    uses: org/repo/.github/workflows/x.yml@${"0".repeat(40)} # v1.0.0\n`)[0]).toMatch(/only the kit.s client-ci\.yml and publish-release\.yml, and the UI toolkit.s \(@illustrata\/client-sdk\) client-ci\.yml and publish-release\.yml, may be called/);
+    expect(job(`    uses: ${CALL}/npm-publish.yml@v1.2.3\n`)[0]).toMatch(/only the kit.s client-ci\.yml and publish-release\.yml, and the UI toolkit.s \(@illustrata\/client-sdk\) client-ci\.yml and publish-release\.yml, may be called/);
+    const credentials = /^job x can hold cloud credentials .*; only a job that calls the kit.s publish-release\.yml, or the UI toolkit.s \(@illustrata\/client-sdk\) publish-release\.yml, may$/;
     expect(job("    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n    steps:\n      - run: npm ci --ignore-scripts\n")[0]).toMatch(credentials);
     expect(job(`    runs-on: ubuntu-latest\n    steps:\n      - uses: ${AWS}\n`)[0]).toMatch(credentials);
     expect(job("    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n")[0]).toMatch(/not pinned to a full commit SHA/);
+  });
+});
+
+/* ---------- a repository that also holds screens ---------- */
+
+const UI_CALL = "Illustration-innovators/client-sdk/.github/workflows";
+/** The UI toolkit's CI caller, as its docs/CLIENT_REPO_SETUP.md shows it
+ *  (block style). */
+const uiCi = (version = "0.4.0") => `name: UI CI
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ui-ci-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ci:
+    uses: ${UI_CALL}/client-ci.yml@v${version}
+    permissions:
+      contents: read
+`;
+/** The UI toolkit's publish caller: one job per tool, with inputs this kit
+ *  does not read. */
+const uiRelease = (version = "0.4.0") => `name: UI Release
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ui-release-\${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release-illustration:
+    if: vars.ILLUSTRATA_PUBLISH_ENABLED == 'true'
+    uses: ${UI_CALL}/publish-release.yml@v${version}
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: \${{ vars.ILLUSTRATA_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.ILLUSTRATA_AWS_REGION }}
+      bucket: \${{ vars.ILLUSTRATA_RELEASE_BUCKET }}
+      tool-dir: ui/illustration
+  release-quotes:
+    if: vars.ILLUSTRATA_PUBLISH_ENABLED == 'true'
+    uses: ${UI_CALL}/publish-release.yml@v${version}
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: \${{ vars.ILLUSTRATA_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.ILLUSTRATA_AWS_REGION }}
+      bucket: \${{ vars.ILLUSTRATA_RELEASE_BUCKET }}
+      tool-dir: ui/quotes
+      an-input-added-later: anything
+`;
+
+describe("a repository with the UI toolkit's workflows too", () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const repo = (files: Record<string, string>, pkg: Record<string, unknown> = { devDependencies: { "@illustrata/client-sdk": "0.4.0" } }) => {
+    const root = mkdtempSync(join(tmpdir(), "illustrations-workflows-ui-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, ".github", "workflows", name), text);
+    writeFileSync(join(root, "package.json"), JSON.stringify(pkg));
+    return root;
+  };
+  /** Problems with the kit at 1.2.3 and the UI toolkit as package.json has it. */
+  const check = (files: Record<string, string>, pkg?: Record<string, unknown>) => {
+    const root = repo(files, pkg);
+    return checkClientWorkflows(root, clientRules("1.2.3", uiToolkitVersion(root))).map((p) => p.message);
+  };
+  const all = (ui: Partial<Record<"ui-ci.yml" | "ui-release.yml", string>> = {}) => ({ "ci.yml": clientCi(), "release.yml": clientRelease(), "ui-ci.yml": uiCi(), "ui-release.yml": uiRelease(), ...ui });
+
+  it("pass with both toolkits' callers, whatever the UI toolkit's inputs", () => {
+    expect(check(all())).toStrictEqual([]);
+  });
+
+  it("read the UI toolkit's version from the installed copy, else package.json's exact pin", () => {
+    const root = repo({}, { dependencies: { "@illustrata/client-sdk": "0.5.1" } });
+    expect(uiToolkitVersion(root)).toBe("0.5.1");
+    mkdirSync(join(root, "node_modules", "@illustrata", "client-sdk"), { recursive: true });
+    writeFileSync(join(root, "node_modules", "@illustrata", "client-sdk", "package.json"), JSON.stringify({ name: "@illustrata/client-sdk", version: "0.5.2" }));
+    expect(uiToolkitVersion(root)).toBe("0.5.2");
+    expect(uiToolkitVersion(repo({}, { devDependencies: { "@illustrata/client-sdk": "^0.4.0" } }))).toBeNull();
+    expect(uiToolkitVersion(repo({}, {}))).toBeNull();
+  });
+
+  it("the default rules read the repository's UI toolkit", () => {
+    const root = repo({ "ci.yml": clientCi(KIT_VERSION), "release.yml": clientRelease(KIT_VERSION), "ui-ci.yml": uiCi(), "ui-release.yml": uiRelease() });
+    expect(checkClientWorkflows(root)).toStrictEqual([]);
+  });
+
+  it("refuse a UI toolkit call at another tag, or without the UI toolkit", () => {
+    expect(check(all({ "ui-ci.yml": uiCi("0.3.0") }))).toStrictEqual([`job ci calls the UI toolkit's client-ci.yml at "v0.3.0", but the installed UI toolkit is v0.4.0; call it at @v0.4.0 (the UI toolkit's sync keeps the tags in step)`]);
+    expect(check(all({ "ui-ci.yml": uiCi().replace("@v0.4.0", "@main") }))[0]).toMatch(/at "main", but the installed UI toolkit is v0\.4\.0/);
+    expect(check(all(), {})).toStrictEqual([
+      "job ci calls the UI toolkit's client-ci.yml, but package.json does not list @illustrata/client-sdk at an exact version; install it (npm install --save-dev --save-exact @illustrata/client-sdk@<version>) so the call's tag can be checked",
+      "job release-illustration calls the UI toolkit's publish-release.yml, but package.json does not list @illustrata/client-sdk at an exact version; install it (npm install --save-dev --save-exact @illustrata/client-sdk@<version>) so the call's tag can be checked",
+      "job release-quotes calls the UI toolkit's publish-release.yml, but package.json does not list @illustrata/client-sdk at an exact version; install it (npm install --save-dev --save-exact @illustrata/client-sdk@<version>) so the call's tag can be checked",
+    ]);
+  });
+
+  it("refuse the UI toolkit's other workflows and anything else", () => {
+    const screenshots = uiCi().replace("client-ci.yml", "pr-screenshots.yml");
+    expect(check(all({ "ui-ci.yml": screenshots }))).toStrictEqual([
+      `job ci calls "${UI_CALL}/pr-screenshots.yml@v0.4.0"; only the kit's client-ci.yml and publish-release.yml, and the UI toolkit's (@illustrata/client-sdk) client-ci.yml and publish-release.yml, may be called, because this check cannot see what another one runs; the UI toolkit's client-ci.yml takes the screenshots, so call that instead`,
+    ]);
+    expect(check(all({ "ui-ci.yml": uiCi().replace(`${UI_CALL}/`, "Illustration-innovators/client-sdk-fork/.github/workflows/") }))[0]).toMatch(/may be called, because this check cannot see what another one runs$/);
+  });
+
+  it("refuse secrets, unknown job keys, and credentials on the CI call", () => {
+    const withSecrets = uiCi().replace("    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n    secrets: inherit\n");
+    expect(check(all({ "ui-ci.yml": withSecrets }))).toContain("passes secrets; these workflows take no secrets");
+    expect(check(all({ "ui-release.yml": uiRelease().replace("tool-dir: ui/quotes", "tool-dir: \${{ secrets.X }}") }))).toContain("reads a secret; these workflows take no secrets");
+    expect(check(all({ "ui-ci.yml": uiCi().replace("    permissions:\n      contents: read\n", "    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n") }))).toStrictEqual([`the job that calls the UI toolkit's client-ci.yml may not have "runs-on"`]);
+    expect(check(all({ "ui-ci.yml": uiCi().replace("      contents: read\n", "      contents: read\n      id-token: write\n") }))).toStrictEqual(["job ci calls the UI toolkit's client-ci.yml, which holds no cloud credentials; it may not have id-token: write"]);
+    expect(check(all({ "ui-ci.yml": uiCi().replace("    permissions:\n      contents: read\n", "    permissions: write-all\n") }))).toStrictEqual(["write-all is not allowed; grant each permission by name"]);
+    expect(check(all({ "ui-release.yml": uiRelease().replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n") }))).toStrictEqual(["id-token is granted at workflow level; grant it only on the job that assumes a role"]);
+  });
+
+  it("hold a UI publish call's file to a push to main, and optionally a manual run", () => {
+    const triggers = "on:\n  push:\n    branches:\n      - main\n  workflow_dispatch:\n";
+    const only = "the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), and may add workflow_dispatch; nothing else";
+    const message = `a workflow that calls ${only}`;
+    expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  push:\n    branches:\n      - main\n") }))).toStrictEqual([]);
+    expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, `${triggers}  pull_request:\n`) }))).toStrictEqual([message]);
+    expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, `${triggers}  schedule:\n    - cron: "0 0 * * *"\n`) }))).toStrictEqual([message]);
+    expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  workflow_dispatch:\n") }))).toStrictEqual([message]);
+    expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  push:\n    branches:\n      - main\n      - staging\n  workflow_dispatch:\n") }))).toStrictEqual([message]);
+    expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  push:\n    branches:\n      - main\n    paths:\n      - ui/**\n  workflow_dispatch:\n") }))).toStrictEqual([message]);
+    // The CI call keeps its pull requests.
+    expect(check(all({ "ui-ci.yml": uiCi().replace("  pull_request:\n", "  pull_request:\n  schedule:\n    - cron: \"0 0 * * *\"\n") }))).toStrictEqual([]);
+  });
+
+  it("refuse a UI publish call given the PDF products' publishing settings, however it is written", () => {
+    const set = (to: string) => uiRelease().replace("tool-dir: ui/quotes", `tool-dir: ${to}`);
+    const notLiteral = "job release-quotes calls the UI toolkit's publish-release.yml with tool-dir that is neither literal text nor exactly ${{ vars.<NAME> }}; write each input as one or the other, so the check can see it is not a DEFINITION_* variable";
+    expect(check(all({ "ui-release.yml": uiRelease().replace("ILLUSTRATA_PUBLISH_ROLE_ARN", "DEFINITION_PUBLISH_ROLE_ARN") }))).toStrictEqual([
+      "job release-illustration calls the UI toolkit's publish-release.yml with role-arn from vars.DEFINITION_PUBLISH_ROLE_ARN, one of the PDF products' publishing settings (DEFINITION_*); the UI toolkit publishes with its own (ILLUSTRATA_*)",
+    ]);
+    expect(check(all({ "ui-release.yml": set("${{ vars.definition_bucket }}") }))[0]).toMatch(/with tool-dir from vars\.definition_bucket, one of the PDF products' publishing settings/);
+    expect(check(all({ "ui-release.yml": set("${{vars.ILLUSTRATA_TOOL}}") }))).toStrictEqual([]);
+    expect(check(all({ "ui-release.yml": set("\"${{ vars[format('{0}{1}', 'DEFINITION', '_BUCKET')] }}\"") }))).toStrictEqual([notLiteral]);
+    expect(check(all({ "ui-release.yml": set("${{ toJSON(vars) }}") }))).toStrictEqual([notLiteral]);
+    expect(check(all({ "ui-release.yml": set("${{ needs.prep.outputs.bucket }}") }))).toStrictEqual([notLiteral]);
+    expect(check(all({ "ui-release.yml": set("ui/${{ vars.X }}") }))).toStrictEqual([notLiteral]);
+    const matrix = uiRelease().replace("tool-dir: ui/quotes", "tool-dir: ${{ matrix.dir }}").replace(
+      "  release-quotes:\n",
+      "  release-quotes:\n    strategy:\n      matrix:\n        dir:\n          - ${{ vars.DEFINITION_BUCKET }}\n",
+    );
+    expect(check(all({ "ui-release.yml": matrix }))).toStrictEqual([
+      "job release-quotes calls the UI toolkit's publish-release.yml with a strategy that names a DEFINITION_* variable, one of the PDF products' publishing settings",
+      notLiteral,
+    ]);
+  });
+
+  it("quote what they refuse, so a block scalar's line break shows", () => {
+    expect(check(all({ "ui-ci.yml": uiCi().replace(`    uses: ${UI_CALL}/client-ci.yml@v0.4.0\n`, `    uses: |\n      ${UI_CALL}/client-ci.yml@v0.4.0\n`) }))).toStrictEqual([
+      `job ci calls the UI toolkit's client-ci.yml at "v0.4.0\\n", but the installed UI toolkit is v0.4.0; call it at @v0.4.0 (the UI toolkit's sync keeps the tags in step)`,
+    ]);
+  });
+
+  it("keep refusing flow-style YAML in the UI toolkit's callers", () => {
+    expect(check(all({ "ui-ci.yml": uiCi().replace("    branches:\n      - main\n", "    branches: [main]\n") }))).toStrictEqual(["uses a flow collection ({ ... } or [ ... ]); write it in block style"]);
+  });
+
+  it("keep the kit's own callers alone in their files, and exactly one of each", () => {
+    const mixed = `${clientCi()}  ui:\n    uses: ${UI_CALL}/client-ci.yml@v0.4.0\n    permissions:\n      contents: read\n`;
+    expect(check({ "ci.yml": mixed, "release.yml": clientRelease() })).toStrictEqual([
+      "a workflow that calls client-ci.yml must have one job, named ci (it has ci, ui); put other jobs in a workflow of their own",
+    ]);
+    expect(check({ "ui-ci.yml": uiCi(), "ui-release.yml": uiRelease() })).toStrictEqual([
+      "no job calls the kit's client-ci.yml; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)",
+      "no job calls the kit's publish-release.yml; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)",
+    ]);
   });
 });

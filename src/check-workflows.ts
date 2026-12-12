@@ -20,9 +20,21 @@
    - calls client-ci.yml and publish-release.yml from one workflow file
      each, which is exactly as docs/CLIENT_REPO_SETUP.md shows it (CALLERS):
      triggers without filters, permissions, switch, inputs, the one job and
-     its name. Only the workflow's own name is free;
-   - calls both at the installed kit's tag, v<version>, and no other
-     reusable workflow;
+     its name. Only the workflow's own name is free, and the optional
+     typecheck-command and test-command inputs (COMMAND_INPUTS), literal
+     text the uncredentialed job runs;
+   - calls both at the installed kit's tag, v<version>;
+   - may also call the UI toolkit's (@illustrata/client-sdk) two documented
+     reusable workflows, client-ci.yml and publish-release.yml (UI_WORKFLOWS),
+     at the installed UI toolkit's tag, from as many jobs as it likes, so
+     that screens and PDF products can share one repository. Their inputs
+     (with) are the UI toolkit's to define, and a change to them must not
+     need a release of this kit, so only one is read: a publish call may not
+     be given a DEFINITION_* variable (the PDF side's role, region, bucket
+     or switch). The rest checked: the call's ref, its job's keys, its
+     permissions (no secrets, no id-token on the CI call), and a publish
+     call's file runs only on a push to main and, optionally, by hand;
+   - calls no other reusable workflow;
    - has no other job that can hold cloud credentials (id-token: write,
      configure-aws-credentials or role-to-assume).
 
@@ -58,9 +70,10 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readPackageJson } from "./root.ts";
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, visit, type Document, type Node, type Pair, type YAMLMap } from "yaml";
 import { isObject } from "./json.ts";
-import { CLIENT_CI_WORKFLOW, PUBLISH_WORKFLOW, workflowRef } from "./package.ts";
+import { CLIENT_CI_WORKFLOW, EXACT_VERSION, PUBLISH_WORKFLOW, workflowRef } from "./package.ts";
 
 export interface WorkflowProblem {
   file: string;
@@ -90,10 +103,52 @@ export interface WorkflowRules {
   callsAt: string | null;
   /** True for a reusable workflow (the workflow_call trigger). */
   reusable: boolean;
+  /** The tag at which jobs may call the UI toolkit's two documented
+   *  reusable workflows (UI_WORKFLOWS): v<installed UI toolkit version>.
+   *  null or left out: the repository has no UI toolkit, so they may not be
+   *  called. */
+  uiCallsAt?: string | null;
 }
 
-/** A client repository's rules, for an installed kit version. */
-export const clientRules = (version?: string): WorkflowRules => ({ credentialed: null, callsAt: workflowRef(version), reusable: false });
+/** The UI toolkit, whose two documented reusable workflows a client
+ *  repository may call besides the kit's. */
+export const UI_TOOLKIT_NAME = "@illustrata/client-sdk";
+export const UI_WORKFLOW_PREFIX = "Illustration-innovators/client-sdk/.github/workflows/";
+/** Every UI toolkit workflow a client repository may call, without its
+ *  @ref, and whether its job may hold cloud credentials (publishing). */
+export const UI_WORKFLOWS: readonly { workflow: string; credentials: boolean }[] = [
+  { workflow: `${UI_WORKFLOW_PREFIX}client-ci.yml`, credentials: false },
+  { workflow: `${UI_WORKFLOW_PREFIX}publish-release.yml`, credentials: true },
+];
+/** The keys a job that calls a UI toolkit workflow may have. secrets has
+ *  its own message. */
+const UI_CALLER_KEYS = new Set(["name", "if", "needs", "uses", "with", "permissions", "strategy", "concurrency"]);
+
+const ALLOWED_CALLS = "only the kit's client-ci.yml and publish-release.yml, and the UI toolkit's (@illustrata/client-sdk) client-ci.yml and publish-release.yml, may be called";
+
+/** The UI toolkit version the repository has: the installed copy's
+ *  (node_modules at the root), else package.json's exact pin; null when
+ *  it has neither. */
+export function uiToolkitVersion(repoRoot: string): string | null {
+  const installed = readPackageJson(join(repoRoot, "node_modules", ...UI_TOOLKIT_NAME.split("/")))?.version;
+  if (typeof installed === "string" && EXACT_VERSION.test(installed)) return installed;
+  const pkg = readPackageJson(repoRoot) ?? {};
+  for (const field of ["devDependencies", "dependencies"]) {
+    const deps = pkg[field];
+    const pin = isObject(deps) ? deps[UI_TOOLKIT_NAME] : undefined;
+    if (typeof pin === "string" && EXACT_VERSION.test(pin)) return pin;
+  }
+  return null;
+}
+
+/** A client repository's rules, for an installed kit version and, when
+ *  the repository has one, UI toolkit version. */
+export const clientRules = (version?: string, uiVersion: string | null = null): WorkflowRules => ({
+  credentialed: null,
+  callsAt: workflowRef(version),
+  reusable: false,
+  uiCallsAt: uiVersion === null ? null : `v${uiVersion}`,
+});
 
 /* ---------- commands on a credentialed job ---------- */
 
@@ -201,10 +256,19 @@ interface CallerForm {
   /** The file's other top-level values, exactly. */
   top: Record<string, unknown>;
   /** Top-level values it may leave out. */
-  optional: Record<string, unknown>;
-  /** The job's values besides uses, exactly. */
+  /** Top-level values it may leave out, each with the values it may
+   *  have. */
+  optional: Record<string, readonly unknown[]>;
+  /** The job's values besides uses and with, exactly. */
   body: Record<string, unknown>;
+  /** The inputs the job must pass, exactly; COMMAND_INPUTS may be added. */
+  inputs: Record<string, string>;
 }
+
+/** The inputs a caller of the kit's workflows may add: the commands the
+ *  uncredentialed job runs for the type check and the tests. Literal text,
+ *  never an expression: the called workflow runs it with bash -c. */
+export const COMMAND_INPUTS: readonly string[] = ["typecheck-command", "test-command"];
 
 const CALLERS: readonly CallerForm[] = [
   {
@@ -213,8 +277,16 @@ const CALLERS: readonly CallerForm[] = [
     // No filters: a pull request the check skips would merge unchecked, or
     // wait for a required check that never runs.
     top: { on: { pull_request: null, push: { branches: ["main"] } }, permissions: {} },
-    optional: { concurrency: { group: "ci-${{ github.ref }}", "cancel-in-progress": true } },
+    // ci- is the original group; pdf- is for a repository whose screens'
+    // CI caller has ci- (the two would cancel each other).
+    optional: {
+      concurrency: [
+        { group: "ci-${{ github.ref }}", "cancel-in-progress": true },
+        { group: "pdf-ci-${{ github.ref }}", "cancel-in-progress": true },
+      ],
+    },
     body: { permissions: { contents: "read" } },
+    inputs: {},
   },
   {
     workflow: PUBLISH_WORKFLOW,
@@ -226,8 +298,8 @@ const CALLERS: readonly CallerForm[] = [
     body: {
       if: "vars.DEFINITION_PUBLISH_ENABLED == 'true'",
       permissions: { contents: "read", "id-token": "write" },
-      with: { "role-arn": "${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "aws-region": "${{ vars.DEFINITION_AWS_REGION }}", bucket: "${{ vars.DEFINITION_BUCKET }}" },
     },
+    inputs: { "role-arn": "${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "aws-region": "${{ vars.DEFINITION_AWS_REGION }}", bucket: "${{ vars.DEFINITION_BUCKET }}" },
   },
 ];
 
@@ -242,30 +314,125 @@ function callerProblems(doc: Document, root: YAMLMap, jobName: string, job: YAML
   const uses = get(job, "uses")!;
   const target = scalarText(uses) ?? "";
   const form = CALLERS.find((c) => target.startsWith(`${c.workflow}@`));
-  if (!form) return [{ at: uses, message: `job ${jobName} calls ${target || "a reusable workflow"}; only the kit's client-ci.yml and publish-release.yml may be called, because this check cannot see what another one runs` }];
+  if (!form) return [{ at: uses, message: `job ${jobName} calls ${target ? JSON.stringify(target) : "a reusable workflow"}; ${ALLOWED_CALLS}, because this check cannot see what another one runs` }];
   const name = form.workflow.slice(form.workflow.lastIndexOf("/") + 1);
-  if (target !== `${form.workflow}@${ref}`) out.push({ at: uses, message: `job ${jobName} calls ${name}${target.slice(form.workflow.length)}, but the installed kit is ${ref}; run npx --no-install illustrations sync` });
+  if (target !== `${form.workflow}@${ref}`) out.push({ at: uses, message: `job ${jobName} calls ${name} at ${JSON.stringify(target.slice(form.workflow.length + 1))}, but the installed kit is ${ref}; run npx --no-install illustrations sync` });
 
   /** A mapping's keys and values against the form's. `free` keys are
    *  checked elsewhere, or may be anything. */
-  const compare = (map: YAMLMap, where: string, exact: Record<string, unknown>, optional: Record<string, unknown>, free: readonly string[]) => {
+  const compare = (map: YAMLMap, where: string, exact: Record<string, unknown>, optional: Record<string, readonly unknown[]>, free: readonly string[]) => {
     for (const p of map.items) {
       const key = keyOf(p)!;
       if (!free.includes(key) && !Object.hasOwn(exact, key) && !Object.hasOwn(optional, key)) out.push({ at: p.key as Node, message: `${where} may not have "${key}"` });
     }
-    for (const [key, value] of Object.entries({ ...optional, ...exact })) {
+    const valueOf = (pair: Pair | undefined): unknown => (pair ? ((pair.value as Node | null)?.toJS(doc) ?? null) : undefined);
+    for (const [key, value] of Object.entries(exact)) {
       const pair = map.items.find((p) => keyOf(p) === key);
-      if (!pair && Object.hasOwn(optional, key)) continue;
-      const found: unknown = pair ? ((pair.value as Node | null)?.toJS(doc) ?? null) : undefined;
-      if (sortedText(found) !== sortedText(value)) out.push({ at: (pair?.key as Node | undefined) ?? uses, message: `${where} must have ${key} exactly ${JSON.stringify(value)}` });
+      if (sortedText(valueOf(pair)) !== sortedText(value)) out.push({ at: (pair?.key as Node | undefined) ?? uses, message: `${where} must have ${key} exactly ${JSON.stringify(value)}` });
+    }
+    for (const [key, values] of Object.entries(optional)) {
+      const pair = map.items.find((p) => keyOf(p) === key);
+      if (!pair || Object.hasOwn(exact, key)) continue;
+      if (!values.some((v) => sortedText(valueOf(pair)) === sortedText(v))) out.push({ at: pair.key as Node, message: `${where} must have ${key} exactly ${values.map((v) => JSON.stringify(v)).join(" or ")}, or none` });
     }
   };
   compare(root, `a workflow that calls ${name}`, form.top, form.optional, ["name", "jobs"]);
   // "secrets" has its own message.
-  compare(job, `the job that calls ${name}`, form.body, {}, ["uses", "secrets"]);
+  compare(job, `the job that calls ${name}`, form.body, {}, ["uses", "secrets", "with"]);
+  out.push(...inputProblems(doc, job, `the job that calls ${name}`, form.inputs, uses));
   const jobs = (get(root, "jobs") as YAMLMap).items.map(keyOf);
   if (jobs.length !== 1 || jobName !== form.job) out.push({ at: uses, message: `a workflow that calls ${name} must have one job, named ${form.job} (it has ${jobs.join(", ")}); put other jobs in a workflow of their own` });
   return out;
+}
+
+/** Problems with the inputs (with) of a job that calls one of the kit's
+ *  workflows: exactly `exact`, plus any of COMMAND_INPUTS as literal text. */
+function inputProblems(doc: Document, job: YAMLMap, where: string, exact: Record<string, string>, uses: Node): { at: Node; message: string }[] {
+  const out: { at: Node; message: string }[] = [];
+  const withPair = job.items.find((p) => keyOf(p) === "with");
+  const allowed = `its with may hold only ${[...Object.keys(exact), ...COMMAND_INPUTS].join(", ")}`;
+  const exactly = () => `${where} must have with exactly ${JSON.stringify(exact)}${COMMAND_INPUTS.length ? `, and may add ${COMMAND_INPUTS.join(" and ")}` : ""}`;
+  if (!withPair) return Object.keys(exact).length ? [{ at: uses, message: exactly() }] : [];
+  const map = withPair.value as Node | null;
+  if (!map || !isMap(map)) return [{ at: withPair.key as Node, message: `${where}: with must be a mapping; ${allowed}` }];
+  let wrong = false;
+  for (const p of map.items) {
+    const key = keyOf(p)!;
+    const value = p.value as Node | null;
+    if (Object.hasOwn(exact, key)) {
+      if ((value?.toJS(doc) ?? null) !== exact[key]) wrong = true;
+    } else if (COMMAND_INPUTS.includes(key)) {
+      const text = scalarText(value);
+      if (text === null) out.push({ at: p.key as Node, message: `${where}: ${key} must be text, the command to run` });
+      else if (text.includes("${{")) out.push({ at: p.key as Node, message: `${where}: ${key} must be the command itself, without \${{ }} expressions` });
+    } else out.push({ at: p.key as Node, message: `${where} may not have with "${key}"; ${allowed}` });
+  }
+  if (wrong || Object.keys(exact).some((k) => !map.items.some((p) => keyOf(p) === k))) out.push({ at: withPair.key as Node, message: exactly() });
+  return out;
+}
+
+/** Problems with a job that calls one of the UI toolkit's workflows: its
+ *  ref, its keys, whether it may hold credentials, and that a publish call
+ *  is not handed a DEFINITION_* variable. Its other inputs are not read.
+ *  Its permissions are checked with every job's (checkWorkflow), and a
+ *  publish call's triggers with its file (uiPublishTriggerProblems). */
+function uiCallerProblems(doc: Document, jobName: string, job: YAMLMap, ref: string | null): { at: Node; message: string }[] {
+  const out: { at: Node; message: string }[] = [];
+  const uses = get(job, "uses")!;
+  const target = scalarText(uses) ?? "";
+  const form = UI_WORKFLOWS.find((w) => target.startsWith(`${w.workflow}@`));
+  if (!form) {
+    const screenshots = target.startsWith(`${UI_WORKFLOW_PREFIX}pr-screenshots.yml@`) ? "; the UI toolkit's client-ci.yml takes the screenshots, so call that instead" : "";
+    return [{ at: uses, message: `job ${jobName} calls ${JSON.stringify(target)}; ${ALLOWED_CALLS}, because this check cannot see what another one runs${screenshots}` }];
+  }
+  const name = `the UI toolkit's ${form.workflow.slice(UI_WORKFLOW_PREFIX.length)}`;
+  const at = target.slice(form.workflow.length + 1);
+  if (ref === null) out.push({ at: uses, message: `job ${jobName} calls ${name}, but package.json does not list ${UI_TOOLKIT_NAME} at an exact version; install it (npm install --save-dev --save-exact ${UI_TOOLKIT_NAME}@<version>) so the call's tag can be checked` });
+  else if (at !== ref) out.push({ at: uses, message: `job ${jobName} calls ${name} at ${JSON.stringify(at)}, but the installed UI toolkit is ${ref}; call it at @${ref} (the UI toolkit's sync keeps the tags in step)` });
+  for (const p of job.items) {
+    const key = keyOf(p)!;
+    if (key !== "secrets" && !UI_CALLER_KEYS.has(key)) out.push({ at: p.key as Node, message: `the job that calls ${name} may not have "${key}"` });
+  }
+  const permissions = get(job, "permissions");
+  if (!form.credentials && permissions !== undefined && isMap(permissions) && scalarText(get(permissions, "id-token")) === "write") {
+    out.push({ at: permissions, message: `job ${jobName} calls ${name}, which holds no cloud credentials; it may not have id-token: write` });
+  }
+  // A guard against a mistake, not a boundary (the role's trust is): a UI
+  // publish job is never handed the PDF side's publishing role, bucket or
+  // switch (the DEFINITION_* variables). So each input is literal text or
+  // exactly one repository variable by name, which can be read here, and
+  // nothing in strategy names one.
+  if (form.credentials) {
+    const withNode = get(job, "with");
+    if (withNode && isMap(withNode)) {
+      for (const p of withNode.items) {
+        const value = (p.value as Node | null)?.toJS(doc) ?? null;
+        const variable = typeof value === "string" ? UI_INPUT_VARIABLE.exec(value)?.[1] : undefined;
+        const literal = value === null || typeof value === "number" || typeof value === "boolean" || (typeof value === "string" && !value.includes("${{"));
+        if (variable !== undefined && /^DEFINITION_/i.test(variable)) out.push({ at: p.key as Node, message: `job ${jobName} calls ${name} with ${keyOf(p)} from vars.${variable}, one of the PDF products' publishing settings (DEFINITION_*); the UI toolkit publishes with its own (ILLUSTRATA_*)` });
+        else if (variable === undefined && !literal) out.push({ at: p.key as Node, message: `job ${jobName} calls ${name} with ${keyOf(p)} that is neither literal text nor exactly \${{ vars.<NAME> }}; write each input as one or the other, so the check can see it is not a DEFINITION_* variable` });
+      }
+    }
+    const strategy = get(job, "strategy");
+    if (strategy && /DEFINITION_/i.test(JSON.stringify(strategy.toJS(doc) ?? null))) out.push({ at: strategy, message: `job ${jobName} calls ${name} with a strategy that names a DEFINITION_* variable, one of the PDF products' publishing settings` });
+  }
+  return out;
+}
+
+/** An input that is exactly one repository variable: ${{ vars.NAME }}. */
+const UI_INPUT_VARIABLE = /^\$\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/;
+
+/** The triggers a file with a UI toolkit publish call may have, as the
+ *  kit's own publish caller: a push to main, and optionally a manual run
+ *  (whose branch the environment's rule limits to main). */
+const UI_PUBLISH_TRIGGERS = { push: { branches: ["main"] } };
+
+function uiPublishTriggerProblems(doc: Document, root: YAMLMap, uses: Node): { at: Node; message: string }[] {
+  const on = get(root, "on");
+  const found: unknown = on?.toJS(doc) ?? null;
+  const rest = isObject(found) ? Object.fromEntries(Object.entries(found).filter(([k, v]) => !(k === "workflow_dispatch" && v === null))) : found;
+  if (sortedText(rest) === sortedText(UI_PUBLISH_TRIGGERS)) return [];
+  return [{ at: on ?? uses, message: "a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), and may add workflow_dispatch; nothing else" }];
 }
 
 /* ---------- the check ---------- */
@@ -383,6 +550,9 @@ export function checkWorkflow(file: string, source: string, rules: WorkflowRules
     add(jobs ?? 1, "jobs must be a mapping");
     return problems.sort((a, b) => a.line - b.line);
   }
+  /** A UI toolkit publish call in this file, whose triggers are checked
+   *  once, after the jobs. */
+  let uiPublishFile: Node | null = null;
   for (const jobPair of jobs.items) {
     const jobName = keyOf(jobPair) ?? "";
     const job = jobPair.value as Node;
@@ -393,7 +563,14 @@ export function checkWorkflow(file: string, source: string, rules: WorkflowRules
     if (rules.callsAt !== null && get(job, "uses") !== undefined) {
       const secrets = job.items.find((p) => keyOf(p) === "secrets");
       if (secrets) add(secrets.key as Node, "passes secrets; these workflows take no secrets");
-      for (const p of callerProblems(doc, root, jobName, job, rules.callsAt)) add(p.at, p.message);
+      const target = scalarText(get(job, "uses")) ?? "";
+      if (target.startsWith(UI_WORKFLOW_PREFIX)) {
+        for (const p of uiCallerProblems(doc, jobName, job, rules.uiCallsAt ?? null)) add(p.at, p.message);
+        checkPermissions(get(job, "permissions"), `job ${jobName}`, false);
+        if (target.startsWith(`${UI_WORKFLOW_PREFIX}publish-release.yml@`)) uiPublishFile = get(job, "uses")!;
+      } else {
+        for (const p of callerProblems(doc, root, jobName, job, rules.callsAt)) add(p.at, p.message);
+      }
       continue;
     }
     for (const p of job.items) {
@@ -460,7 +637,7 @@ export function checkWorkflow(file: string, source: string, rules: WorkflowRules
     }
     if (!credentialed) continue;
     if (rules.credentialed === null) {
-      add(jobPair.key as Node, `job ${jobName} can hold cloud credentials (id-token: write, configure-aws-credentials or role-to-assume); only the job that calls publish-release.yml may`);
+      add(jobPair.key as Node, `job ${jobName} can hold cloud credentials (id-token: write, configure-aws-credentials or role-to-assume); only a job that calls the kit's publish-release.yml, or the UI toolkit's (@illustrata/client-sdk) publish-release.yml, may`);
       continue;
     }
     for (const { node, script } of runs) {
@@ -480,12 +657,14 @@ export function checkWorkflow(file: string, source: string, rules: WorkflowRules
     }
     for (const wd of workingDirectories) add(wd, `job ${jobName} can hold AWS credentials: a step may not set working-directory; it changes which package.json npm reads`);
   }
+  if (uiPublishFile !== null) for (const p of uiPublishTriggerProblems(doc, root, uiPublishFile)) add(p.at, p.message);
   return problems.sort((a, b) => a.line - b.line);
 }
 
 /** Checks a client repository's .github/workflows/: every file, and that
- *  exactly one job calls each of the kit's reusable workflows. */
-export function checkClientWorkflows(repoRoot: string, rules: WorkflowRules = clientRules()): WorkflowProblem[] {
+ *  exactly one job calls each of the kit's reusable workflows. Jobs may
+ *  also call the UI toolkit's at the version the repository has. */
+export function checkClientWorkflows(repoRoot: string, rules: WorkflowRules = clientRules(undefined, uiToolkitVersion(repoRoot))): WorkflowProblem[] {
   const folder = ".github/workflows";
   const dir = join(repoRoot, ".github", "workflows");
   const names = existsSync(dir) ? readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort() : [];

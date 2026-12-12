@@ -1,5 +1,6 @@
 /* The project: the client's illustrations repository, whose products are
-   in products/<key>/. Its root is the folder with the package.json that
+   in products/<key>/ (or the folder illustrata.productsFolder names,
+   src/layout.ts). Its root is the folder with the package.json that
    names the repository:
 
      "illustrata": { "sourceRepository": "<owner>/<name>" }
