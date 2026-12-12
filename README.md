@@ -41,7 +41,7 @@ Pin an exact version: the workflows are called at the same version's tag.
 
 | Command | What it does |
 |---|---|
-| `build-release [product] [--out <dir>] [--skip-design-print]` | Builds and verifies `dist/releases/<definitionKey>/<releaseId>/`, and prints design mode |
+| `build-release [product] [--out <dir>] [--skip-design-print] [--channel <name>]` | Builds and verifies `dist/releases/<definitionKey>/<releaseId>/`, and prints design mode; `--channel` builds a release channel's names |
 | `approve-fixtures [product]` | Writes each saved case's approved model |
 | `approve-pages [product] [--document <name>]` | Prints every saved case and writes its page text |
 | `print [product] <case> [--document <name>] [--out <pdf>] [--png <dir>] [--design]` | Prints one saved case |
@@ -49,11 +49,11 @@ Pin an exact version: the workflows are called at the same version's tag.
 | `copy-typst [product] [--document <name>]` | Copies the kit's `lib/review.typ` into the reviewed document |
 | `tool <name> [product]` | Runs `products/<product>/tools/<name>.ts` |
 | `verify-release <releaseDir>` | Checks a built release folder |
-| `publish <releasesDir> (--check \| --bucket <name>)` | Checks, or publishes, every release in the folder (publishing runs in CI only) |
+| `publish <releasesDir> (--check \| --bucket <name>) [--channel <name>]` | Checks, or publishes, every release in the folder (publishing runs in CI only) |
 | `check-workflows` | The repository's workflows follow the rules |
 | `template-guard` | No product keeps the template's client key |
 | `sync [--strict]` | Updates the workflow tags and `AGENTS.md`'s shared section to the installed kit; `--strict` only checks |
-| `doctor [--online]` | Checks the whole set-up; `--online` asks npm and GitHub too |
+| `doctor [--online] [--channel <name>]` | Checks the whole set-up; `--online` asks npm and GitHub too |
 | `upgrade <version>` | Installs exactly that version, then syncs |
 
 ## Imports
@@ -101,9 +101,21 @@ tag of their installed kit:
 [docs/PUBLISHING.md](docs/PUBLISHING.md) says what they do and why.
 `check-workflows` also accepts the UI toolkit's `client-ci.yml` and
 `publish-release.yml` at the installed UI toolkit's tag (a publish call only
-in a file run on a push to `main` and by hand, and never given a
-`DEFINITION_*` variable), without reading their other inputs, and refuses
-every other reusable workflow.
+in a file run on a push to `main`, or to `main` and `preview/**`, and by
+hand, and never given a `DEFINITION_*` variable), without reading their
+other inputs, and refuses every other reusable workflow.
+
+## Release channels
+
+`main` publishes `<clientKey>--<productKey>`, as always. A repository may
+also publish unfinished work to staging from `preview/next`, as
+`<clientKey>--next--<productKey>`, through its own environment
+(`staging-preview-pdfs`) and role (`DEFINITION_PREVIEW_PUBLISH_ROLE_ARN`).
+The workflow takes the channel, the environment and the role from the
+branch, never from an input. Production refuses every channel name.
+Locally, `--channel next`. [docs/PUBLISHING.md](docs/PUBLISHING.md),
+"Channels"; the callers are in
+[docs/CLIENT_REPO_SETUP.md](docs/CLIENT_REPO_SETUP.md), "Release channels".
 
 ## Versions
 

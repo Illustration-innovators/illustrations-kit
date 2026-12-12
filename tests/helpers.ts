@@ -26,7 +26,7 @@ export function projectCopy(sampleRoot: string): string {
 }
 
 /** Not GitHub Actions, whatever the tests themselves run in. */
-export const LOCAL_ENV = { GITHUB_ACTIONS: "", GITHUB_SHA: "", GITHUB_REPOSITORY: "" };
+export const LOCAL_ENV = { GITHUB_ACTIONS: "", GITHUB_SHA: "", GITHUB_REPOSITORY: "", GITHUB_REF: "" };
 
 /** Runs the built command line, as `npx --no-install illustrations` would. */
 export function illustrations(cwd: string, args: string[], env: Record<string, string> = LOCAL_ENV): { status: number | null; stdout: string; stderr: string } {

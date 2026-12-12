@@ -9,7 +9,8 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkClientWorkflows } from "./check-workflows.ts";
+import { KNOWN_CHANNELS, MAIN_ENVIRONMENT, PREVIEW_BRANCH_PREFIX, PREVIEW_ENVIRONMENT, PREVIEW_ROLE_VARIABLE, channelLine, definitionKeyFor, type ChannelChoice } from "./channels.ts";
+import { checkClientWorkflows, publishCallerPreview } from "./check-workflows.ts";
 import { hasReview, reviewedDocument, reviewTypState } from "./copy-typst.ts";
 import { importFenceProblems } from "./import-fence.ts";
 import { isObject } from "./json.ts";
@@ -32,8 +33,22 @@ const missing = (message: string): CheckResult => ({ status: "missing", message 
 const info = (message: string): CheckResult => ({ status: "info", message });
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export const PUBLISH_ENVIRONMENT = "staging-candidates";
+export const PUBLISH_ENVIRONMENT = MAIN_ENVIRONMENT;
 export const PUBLISH_VARIABLES = ["DEFINITION_PUBLISH_ENABLED", "DEFINITION_PUBLISH_ROLE_ARN", "DEFINITION_AWS_REGION", "DEFINITION_BUCKET"] as const;
+/** The environment and variable a repository whose release workflow also
+ *  runs on preview branches needs (src/channels.ts). */
+export const PREVIEW_PUBLISH_ENVIRONMENT = PREVIEW_ENVIRONMENT;
+export const PREVIEW_PUBLISH_VARIABLES = [PREVIEW_ROLE_VARIABLE] as const;
+/** The deployment branches staging-preview-pdfs may have: exactly the known
+ *  channels' branches (recommended), or exactly the pattern preview/*,
+ *  which passes with a note. Anything else is refused. */
+export const PREVIEW_ENVIRONMENT_FORMS: readonly { branches: readonly string[]; note?: string }[] = [
+  { branches: KNOWN_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`) },
+  {
+    branches: [`${PREVIEW_BRANCH_PREFIX}*`],
+    note: `Environment ${PREVIEW_ENVIRONMENT} allows preview/*: a sibling branch (preview/other) could then publish with the preview role even when ${KNOWN_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`).join(", ")} is protected (still only the names the preview role may write). Prefer listing ${KNOWN_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`).join(", ")} exactly, or add a ruleset that restricts who can create preview/** branches`,
+  },
+];
 
 /* ---------- offline ---------- */
 
@@ -90,7 +105,7 @@ function rootFileChecks(repoRoot: string): CheckResult[] {
 }
 
 /** Checks the products, and returns the Typst versions they declare. */
-async function productChecks(repoRoot: string, template: boolean): Promise<{ results: CheckResult[]; engines: Set<string> }> {
+async function productChecks(repoRoot: string, template: boolean, channel: ChannelChoice | undefined): Promise<{ results: CheckResult[]; engines: Set<string> }> {
   const engines = new Set<string>();
   const settings = layoutProblems(repoRoot);
   if (settings.length) return { results: settings.map(missing), engines };
@@ -124,6 +139,9 @@ async function productChecks(repoRoot: string, template: boolean): Promise<{ res
   const distinct = [...new Set(keys.map((k) => k.clientKey))].sort();
   if (distinct.length === 1) results.push(ok(`Every product (${products.join(", ")}) has the client key "${distinct[0]}"`));
   else results.push(missing(`The products have different client keys (${distinct.join(", ")}); a repository belongs to one client`));
+  if (channel !== undefined) {
+    results.push(info(`${channelLine(channel)}. Definition keys: ${keys.map((k) => definitionKeyFor(k.clientKey, k.productKey, channel.channel)).join(", ")}`));
+  }
   for (const key of products) {
     const product = await loadProduct(repoRoot, key);
     for (const problem of checkProduct(product)) results.push(missing(`${folder}/${key}/product.ts: ${problem}`));
@@ -161,8 +179,8 @@ function typstChecks(engines: ReadonlySet<string>): CheckResult[] {
 
 /** Every offline check. The products' TypeScript must be loadable
  *  (src/typescript.ts). */
-export async function doctorChecks(repoRoot: string, options: { template?: boolean } = {}): Promise<CheckResult[]> {
-  const products = await productChecks(repoRoot, options.template ?? false);
+export async function doctorChecks(repoRoot: string, options: { template?: boolean; channel?: ChannelChoice } = {}): Promise<CheckResult[]> {
+  const products = await productChecks(repoRoot, options.template ?? false, options.channel);
   const workflows = checkClientWorkflows(repoRoot);
   const sync = syncRepository(repoRoot, false).problems;
   return [
@@ -230,37 +248,73 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
   }
   out.push(branch === "main" ? ok("The default branch is main") : missing(`The default branch is ${branch}; releases are published only from main`));
 
+  // A release workflow that also runs on preview branches needs the
+  // preview environment and role variable too.
+  const preview = publishCallerPreview(repoRoot);
+  const variables: readonly string[] = preview ? [...PUBLISH_VARIABLES, ...PREVIEW_PUBLISH_VARIABLES] : PUBLISH_VARIABLES;
+
   out.push(...asked("the repository variables", () => {
     // --jq keeps only the names, so no value is ever read here.
     const names = (path: string) => run("gh", ["api", "--paginate", `repos/${repo}/actions/${path}`, "--jq", ".variables[].name"]).split(/\s+/).filter(Boolean);
     const set = new Set(names("variables"));
-    if (PUBLISH_VARIABLES.some((v) => !set.has(v))) {
+    if (variables.some((v) => !set.has(v))) {
       try {
         for (const name of names("organization-variables")) set.add(name);
       } catch {
         // No access to the organization's: the repository's are what is known.
       }
     }
-    return PUBLISH_VARIABLES.map((v) => (set.has(v) ? ok(`Variable ${v} exists`) : missing(`Variable ${v} does not exist (Settings, Secrets and variables, Actions, Variables)`)));
+    return variables.map((v) => (set.has(v) ? ok(`Variable ${v} exists`) : missing(`Variable ${v} does not exist (Settings, Secrets and variables, Actions, Variables)`)));
   }));
 
-  out.push(...asked("the environments", () => {
+  /** One environment, which must allow deployments from exactly one of the
+   *  accepted lists of branch names or patterns (in any order). The first
+   *  list is the recommended one; a form with a note passes with that note. */
+  const environmentCheck = (name: string, environments: string[], accepted: readonly { branches: readonly string[]; note?: string }[], role: string): CheckResult[] => {
     const path = `repos/${repo}/environments`;
-    const environments = run("gh", ["api", "--paginate", path, "--jq", ".environments[].name"]).split("\n").map((s) => s.trim());
-    if (!environments.includes(PUBLISH_ENVIRONMENT)) {
-      return [missing(`Environment ${PUBLISH_ENVIRONMENT} does not exist. Create it, limited to main, before the publishing role exists: GitHub creates an unprotected one on first use`)];
+    const wanted = accepted[0]!.branches.join(", ");
+    if (!environments.includes(name)) {
+      return [missing(`Environment ${name} does not exist. Create it, limited to ${wanted}, before the ${role} exists: GitHub creates an unprotected one on first use`)];
     }
-    const environment = JSON.parse(run("gh", ["api", `${path}/${PUBLISH_ENVIRONMENT}`])) as { deployment_branch_policy?: { custom_branch_policies?: boolean } | null };
-    const rule = `Environment ${PUBLISH_ENVIRONMENT} must allow deployments from the branch main only (selected branches)`;
+    const environment = JSON.parse(run("gh", ["api", `${path}/${name}`])) as { deployment_branch_policy?: { custom_branch_policies?: boolean } | null };
+    const forms = accepted.map((a) => a.branches.map((b) => `the branch ${b}`).join(" and ")).join(", or ");
+    const rule = `Environment ${name} must allow deployments from ${forms} only (selected branches)`;
     if (environment.deployment_branch_policy?.custom_branch_policies !== true) return [missing(`${rule}; it has no branch list`)];
-    const { branch_policies: policies = [] } = JSON.parse(run("gh", ["api", `${path}/${PUBLISH_ENVIRONMENT}/deployment-branch-policies`])) as { branch_policies?: { name: string; type?: string }[] };
+    const { branch_policies: policies = [] } = JSON.parse(run("gh", ["api", `${path}/${name}/deployment-branch-policies`])) as { branch_policies?: { name: string; type?: string }[] };
     const allowed = policies.map((p) => `${p.type ?? "branch"} ${p.name}`);
-    return [allowed.length === 1 && allowed[0] === "branch main" ? ok(`Environment ${PUBLISH_ENVIRONMENT} is limited to main`) : missing(`${rule}; it allows ${allowed.join(", ") || "nothing"}`)];
+    const same = (branches: readonly string[]) => JSON.stringify([...allowed].sort()) === JSON.stringify(branches.map((b) => `branch ${b}`).sort());
+    const form = accepted.find((a) => same(a.branches));
+    if (!form) return [missing(`${rule}; it allows ${allowed.join(", ") || "nothing"}`)];
+    return [ok(`Environment ${name} is limited to ${form.branches.join(", ")}`), ...(form.note ? [info(form.note)] : [])];
+  };
+  out.push(...asked("the environments", () => {
+    const environments = run("gh", ["api", "--paginate", `repos/${repo}/environments`, "--jq", ".environments[].name"]).split("\n").map((s) => s.trim());
+    const results = environmentCheck(PUBLISH_ENVIRONMENT, environments, [{ branches: ["main"] }], "publishing role");
+    if (preview) {
+      results.push(...environmentCheck(PREVIEW_PUBLISH_ENVIRONMENT, environments, PREVIEW_ENVIRONMENT_FORMS, "preview publishing role"));
+    }
+    return results;
   }));
 
   out.push(...asked("the default branch's rules", () => {
     const rules = JSON.parse(run("gh", ["api", `repos/${repo}/rules/branches/${encodeURIComponent(branch)}`])) as unknown;
     return [Array.isArray(rules) && rules.length ? ok(`A ruleset applies to ${branch}`) : missing(`No ruleset applies to the default branch ${branch}`)];
   }));
+
+  // Without a ruleset on a preview branch, anyone with write access can
+  // push to it, and so publish that channel's names to staging.
+  if (preview) {
+    for (const channel of KNOWN_CHANNELS) {
+      const previewBranch = `${PREVIEW_BRANCH_PREFIX}${channel}`;
+      out.push(...asked(`the rules of ${previewBranch}`, () => {
+        const rules = JSON.parse(run("gh", ["api", `repos/${repo}/rules/branches/${encodeURIComponent(previewBranch)}`])) as unknown;
+        return [
+          Array.isArray(rules) && rules.length
+            ? ok(`A ruleset applies to ${previewBranch}`)
+            : missing(`No ruleset applies to ${previewBranch}: anyone with write access can push to it, and so publish <clientKey>--${channel}--* to staging. Add one with the same rules as main`),
+        ];
+      }));
+    }
+  }
   return out;
 }

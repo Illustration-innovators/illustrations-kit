@@ -6,6 +6,12 @@
    In GitHub Actions both refuse a release whose source commit is not the
    run's commit, or whose source repository is not the run's repository.
 
+   Both also refuse a release of another channel than the command's
+   (src/channels.ts): in GitHub Actions the channel of the run's branch
+   (main: plain names; preview/<channel>: that channel's), elsewhere
+   --channel (plain names without it). In GitHub Actions publishing to the
+   bucket runs only on main or a preview branch of a known channel.
+
    A releases root holds one <definitionKey>/<releaseId>/ folder per
    product (the build writes one per product). Every release in it is
    checked before the first upload; then each is published in turn, by
@@ -22,8 +28,10 @@
    The bucket's rules this code works to (the staging stack's README):
    - writes under definitions/ must carry If-None-Match "*"; nothing can be
      overwritten or deleted, and multipart uploads are refused;
-   - the publishing role may read and write only under
-     definitions/<clientKey>--*, and cannot list;
+   - main's publishing role may read and write only under
+     definitions/<clientKey>--* and not under any channel's names; a
+     preview channel's role only under definitions/<clientKey>--<channel>--*.
+     Neither can list;
    - because the role cannot list, reading a missing object answers 403, not
      404. So this code never reads first to find out whether an object
      exists: it writes, and only a "PreconditionFailed" answer means the
@@ -45,6 +53,7 @@ import { sortedResponseData } from "./response-data.ts";
 import { contentTypeFor, manifestVersionProblems, RELEASE_PATH, verifyReleaseDir, type ReleaseManifest, type ReleaseManifest1, type ReleaseManifest2 } from "./release.ts";
 import { isObject } from "./json.ts";
 import { checkSourceRepository, expectedRepositoryFromEnv } from "./source.ts";
+import { channelLine, commandChannel, definitionKeyChannel } from "./channels.ts";
 
 /** Cache header on every object. Objects never change once written. */
 export const CACHE_CONTROL = "private, max-age=31536000, immutable";
@@ -126,7 +135,8 @@ export function canonicalManifest(raw: unknown): ReleaseManifest {
   for (const k of ["clientKey", "productKey"] as const) {
     if (typeof m[k] !== "string" || !KEY.test(m[k])) throw new Error(`release.json: ${k} is not a valid key`);
   }
-  if (m.definitionKey !== `${m.clientKey as string}--${m.productKey as string}`) throw new Error("release.json: definitionKey is not <clientKey>--<productKey>");
+  const key = definitionKeyChannel(m.definitionKey, m.clientKey, m.productKey);
+  if ("problem" in key) throw new Error(`release.json: ${key.problem}`);
   if (typeof m.contractVersion !== "string" || !/^\d+\.\d+$/.test(m.contractVersion)) throw new Error("release.json: contractVersion must look like 1.0");
   exactKeys("release.json runtime", m.runtime, ["contract"]);
 
@@ -291,26 +301,34 @@ export function findReleaseDir(path: string): string {
 
 /** Re-reads a release folder in full before anything is uploaded: the
  *  canonical release.json, every file's size and SHA-256, the release ID,
- *  the folder names, the source commit and the source repository. Throws
- *  on the first problem. */
-export function loadVerifiedRelease(path: string, expectedCommit?: string, expectedRepository?: string): VerifiedRelease {
-  return verifyOne(findReleaseDir(path), expectedCommit, expectedRepository);
+ *  the folder names, the source commit, the source repository and, when
+ *  expectedChannel is given, the channel (null: plain names). Throws on
+ *  the first problem. */
+export function loadVerifiedRelease(path: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null): VerifiedRelease {
+  return verifyOne(findReleaseDir(path), expectedCommit, expectedRepository, expectedChannel);
 }
 
 /** loadVerifiedRelease for every release under path (findReleaseDirs).
  *  Throws, naming the release, on the first problem in any of them, so
  *  nothing is uploaded unless all of them pass. */
-export function loadVerifiedReleases(path: string, expectedCommit?: string, expectedRepository?: string): VerifiedRelease[] {
+export function loadVerifiedReleases(path: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null): VerifiedRelease[] {
   return findReleaseDirs(path).map((dir) => {
     try {
-      return verifyOne(dir, expectedCommit, expectedRepository);
+      return verifyOne(dir, expectedCommit, expectedRepository, expectedChannel);
     } catch (error) {
       throw new Error(`${dir}: ${error instanceof Error ? error.message : String(error)}`);
     }
   });
 }
 
-function verifyOne(dir: string, expectedCommit?: string, expectedRepository?: string): VerifiedRelease {
+/** The channel a verified manifest's definitionKey names; null for plain. */
+export function manifestChannel(manifest: Pick<ReleaseManifest, "definitionKey" | "clientKey" | "productKey">): string | null {
+  const key = definitionKeyChannel(manifest.definitionKey, manifest.clientKey, manifest.productKey);
+  if ("problem" in key) throw new Error(key.problem);
+  return key.channel;
+}
+
+function verifyOne(dir: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null): VerifiedRelease {
   const releaseJson = readFileSync(join(dir, "release.json"));
   const manifest = parseCanonicalReleaseJson(releaseJson.toString("utf8"));
   // verifyReleaseDir joins paths from release.json; canonicalManifest has
@@ -329,6 +347,13 @@ function verifyOne(dir: string, expectedCommit?: string, expectedRepository?: st
     throw new Error(`The release was built from ${manifest.sourceCommit}, not from the commit being built (${expectedCommit})`);
   }
   checkSourceRepository(manifest.sourceRepository, expectedRepository);
+  if (expectedChannel !== undefined) {
+    const channel = manifestChannel(manifest);
+    if (channel !== expectedChannel) {
+      const what = (c: string | null) => (c === null ? "plain names (main)" : `channel ${c}`);
+      throw new Error(`${manifest.definitionKey} is built for ${what(channel)}, but this publishes ${what(expectedChannel)}. Build it again for the same channel`);
+    }
+  }
   return { dir, manifest, releaseJson };
 }
 
@@ -412,7 +437,7 @@ function putOnce(aws: AwsCli, bucket: string, key: string, file: string, content
       throw new Error(`${key}: another upload to the same key is in progress. Wait for it, then publish again.`);
     }
     if (code === "AccessDenied" || code === "403") {
-      throw new Error(`${key}: upload refused (403). The role may write only under definitions/<its client keys>--*; check the client key and the role.`);
+      throw new Error(`${key}: upload refused (403). main's role may write only under definitions/<its client keys>--* and no channel's names, a preview channel's role only under definitions/<its client keys>--<channel>--*; check the client key, the branch and the role.`);
     }
     throw new Error(`${key}: upload failed: ${describeFailure(error)}`);
   }
@@ -479,6 +504,10 @@ export interface PublishOptions {
   /** The repository it is published from. In GitHub Actions the command
    *  line passes GITHUB_REPOSITORY. */
   expectedRepository?: string;
+  /** The channel every release must be built for (null: plain names). The
+   *  command line passes the run's branch's in GitHub Actions, else
+   *  --channel's. Not checked when left out. */
+  expectedChannel?: string | null;
   aws?: AwsCli;
   log?: (line: string) => void;
 }
@@ -497,7 +526,7 @@ export interface PublishResult {
 export function publishRelease(options: PublishOptions): PublishResult {
   const { bucket, aws, log } = publishSettings(options);
   // Everything is checked before the first request.
-  return publishVerified(loadVerifiedRelease(options.releaseDir, options.expectedCommit, options.expectedRepository), bucket, aws, log);
+  return publishVerified(loadVerifiedRelease(options.releaseDir, options.expectedCommit, options.expectedRepository, options.expectedChannel), bucket, aws, log);
 }
 
 /** Publishes every release at options.releaseDir (findReleaseDirs). All of
@@ -508,7 +537,7 @@ export function publishRelease(options: PublishOptions): PublishResult {
  *  it until a re-run completes it) and those not started. */
 export function publishReleases(options: PublishOptions): PublishResult[] {
   const { bucket, aws, log } = publishSettings(options);
-  const releases = loadVerifiedReleases(options.releaseDir, options.expectedCommit, options.expectedRepository);
+  const releases = loadVerifiedReleases(options.releaseDir, options.expectedCommit, options.expectedRepository, options.expectedChannel);
   const label = (r: VerifiedRelease) => `${r.manifest.definitionKey} release ${r.manifest.releaseId}`;
   log(`${releases.length} release${releases.length === 1 ? "" : "s"} to publish: ${releases.map((r) => r.manifest.definitionKey).join(", ")}`);
   const results: PublishResult[] = [];
@@ -522,7 +551,7 @@ export function publishReleases(options: PublishOptions): PublishResult[] {
       throw new Error(
         [
           `Publishing stopped at ${label(release)}: ${message}`,
-          `Did not finish: ${label(release)}. Files it uploaded stay in the bucket; until its release.json is there the portal cannot register it. Re-run (the same commit, while it is main's head) to finish it.`,
+          `Did not finish: ${label(release)}. Files it uploaded stay in the bucket; until its release.json is there the portal cannot register it. Re-run (the same commit, while it is its branch's head) to finish it.`,
           `Published completely: ${done.length ? done.join("; ") : "none"}.`,
           `Not started: ${notStarted.length ? notStarted.join("; ") : "none"}.`,
         ].join("\n"),
@@ -607,19 +636,30 @@ export function expectedCommitFromEnv(env: NodeJS.ProcessEnv = process.env): str
 }
 
 /** `publish <dir> --bucket <name>` uploads; `publish <dir> --check` only
- *  runs every check the publisher makes before its first upload. */
-export async function publishCommand(target: string | undefined, args: string[]): Promise<void> {
-  if (!target) throw new Error("Usage: publish <releaseDir | releasesRoot> (--bucket <name> | --check)");
-  const expectedCommit = expectedCommitFromEnv();
-  const expectedRepository = expectedRepositoryFromEnv();
-  if (args.includes("--check")) {
-    for (const { manifest, dir } of loadVerifiedReleases(target, expectedCommit, expectedRepository)) {
-      console.log(`${manifest.definitionKey} release ${manifest.releaseId} can be published (source commit ${manifest.sourceCommit}).`);
+ *  runs every check the publisher makes before its first upload. Both take
+ *  --channel <name> outside GitHub Actions (src/channels.ts). */
+export async function publishCommand(target: string | undefined, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (!target) throw new Error("Usage: publish <releaseDir | releasesRoot> (--bucket <name> | --check) [--channel <name>]");
+  const valueOf = (name: string): string | undefined => {
+    const i = args.indexOf(name);
+    if (i < 0) return undefined;
+    const value = args[i + 1];
+    if (value === undefined || value.startsWith("--")) throw new Error(`${name} needs a value`);
+    return value;
+  };
+  const check = args.includes("--check");
+  const expectedCommit = expectedCommitFromEnv(env);
+  const expectedRepository = expectedRepositoryFromEnv(env);
+  const choice = commandChannel(valueOf("--channel"), env);
+  console.log(channelLine(choice));
+  if (check) {
+    for (const { manifest, dir } of loadVerifiedReleases(target, expectedCommit, expectedRepository, choice.channel)) {
+      console.log(`${manifest.definitionKey} release ${manifest.releaseId} can be published (source commit ${manifest.sourceCommit})${choice.publishes ? "" : " (this ref does not publish)"}.`);
       console.log(`  ${dir}`);
     }
     return;
   }
-  const i = args.indexOf("--bucket");
-  const bucket = (i >= 0 ? args[i + 1] : undefined) ?? process.env.DEFINITION_BUCKET ?? "";
-  publishReleases({ releaseDir: target, bucket, expectedCommit, expectedRepository });
+  if (!choice.publishes) throw new Error(`Not publishing: only main and preview/<channel> publish, and this is ${choice.source}`);
+  const bucket = (args.includes("--bucket") ? valueOf("--bucket") : undefined) ?? env.DEFINITION_BUCKET ?? "";
+  publishReleases({ releaseDir: target, bucket, expectedCommit, expectedRepository, expectedChannel: choice.channel });
 }

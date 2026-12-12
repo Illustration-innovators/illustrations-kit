@@ -19,7 +19,8 @@ workflow names one. With the role in place first, any branch could publish.
   client key to one repository. `example` is the template's and is refused.
 - **Product keys.** One per product, the same form (`fixed-annuity`). Use
   the portal product's slug. A definition key, `<clientKey>--<productKey>`,
-  never changes.
+  never changes. A preview branch publishes
+  `<clientKey>--<channel>--<productKey>` (`docs/PUBLISHING.md`, "Channels").
 - **Repository.** Its final `<owner>/<name>` on GitHub. Renaming it later
   affects every published release (`docs/PUBLISHING.md`, "A release
   published with the wrong repository").
@@ -62,7 +63,7 @@ What a finished repository has, whichever way it was made:
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "@illustrata/illustrations-kit": "0.5.0",
+    "@illustrata/illustrations-kit": "0.6.0",
     "@types/node": "22.18.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
@@ -271,7 +272,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v0.5.0
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v0.6.0
     permissions:
       contents: read
 ```
@@ -292,7 +293,7 @@ permissions: {}
 jobs:
   release:
     if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
-    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v0.5.0
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v0.6.0
     permissions:
       contents: read
       id-token: write
@@ -309,6 +310,80 @@ Both exactly as shown, at the installed kit's version:
 optional inputs `typecheck-command` and `test-command` (defaults
 `npm run typecheck` and `npm test`) under `with`, as literal text; a
 repository that also holds screens does (above).
+
+### Release channels
+
+A repository that publishes work that is not finished to staging from
+`preview/next`, beside `main` (`docs/PUBLISHING.md`, "Channels"), runs both
+callers on pushes to `preview/**` too, and passes the release workflow the
+preview role. Set up the environment and the variable first (steps 3 and
+4). For a repository that also holds screens:
+
+#### `.github/workflows/pdf-ci.yml` with release channels
+
+```yaml
+name: PDF CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - preview/**
+
+permissions: {}
+
+concurrency:
+  group: pdf-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v<version>
+    permissions:
+      contents: read
+    with:
+      typecheck-command: npm run pdf:typecheck
+      test-command: npm run pdf:test
+```
+
+#### `.github/workflows/pdf-release.yml` with release channels
+
+```yaml
+name: PDF Release
+
+on:
+  push:
+    branches:
+      - main
+      - preview/**
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  release:
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v<version>
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: ${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}
+      aws-region: ${{ vars.DEFINITION_AWS_REGION }}
+      bucket: ${{ vars.DEFINITION_BUCKET }}
+      preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}
+      typecheck-command: npm run pdf:typecheck
+      test-command: npm run pdf:test
+```
+
+A repository with only PDF products makes the same two changes to `ci.yml`
+and `release.yml`, without the command inputs. Exactly these forms:
+`preview/**`, after `main`, block style; `workflow_dispatch` may be left
+out; `preview-role-arn` only with the `preview/**` trigger, and only from
+`DEFINITION_PREVIEW_PUBLISH_ROLE_ARN`. The called workflow chooses the
+environment and the role from the branch, never from an input. `main`
+builds and publishes exactly what it did before.
 
 ### Check it
 
@@ -335,9 +410,30 @@ The template's `scripts/github-setup.sh` does all three. Run it again after
 step 4 to set the other variables; it then confirms the environment is still
 limited to `main`.
 
+For release channels, also, before the preview role exists:
+
+4. **Environment** `staging-preview-pdfs`, with deployment branches set to
+   "Selected branches and tags" and exactly the channels' branches in the
+   list: `preview/next`. (`doctor --online` also accepts the single pattern
+   `preview/*`, with a note: any other `preview/` branch could then use the
+   preview role unless a ruleset restricts who can create `preview/**`
+   branches.)
+5. **Ruleset** on `preview/next` (or `preview/**`) with the same rules as
+   `main`. Without one, anyone with write access can publish
+   `<clientKey>--next--*` to staging.
+
+The preview environment is the only thing that keeps a preview branch from
+using `main`'s role and the reverse: neither role has a branch rule of its
+own.
+
 ## 4. The publishing role (maintainer)
 
-First confirm step 3.1 on GitHub. Then add the repository and its client key
+First confirm step 3.1 on GitHub. With release channels, first also
+confirm step 3.4: `doctor --online` reports
+`Environment staging-preview-pdfs is limited to preview/next`. Only then
+add the channel to the publisher's `channels` in the platform's
+configuration: that apply creates the preview role, which trusts the
+environment by name. Then add the repository and its client key
 to the platform's publisher configuration and apply it. That creates a role
 only this repository's `staging-candidates` environment can assume, which
 may write only under `definitions/<clientKey>--`, once per file. Record the
@@ -353,8 +449,11 @@ into repository variables, never into a file:
 | `DEFINITION_AWS_REGION` | the bucket's region |
 | `DEFINITION_BUCKET` | the staging definitions bucket |
 | `DEFINITION_PUBLISH_ENABLED` | `true`, set last, when the first release should go out |
+| `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN` | with release channels only: the preview role, which only `staging-preview-pdfs` can assume and which may write only `definitions/<clientKey>--<channel>--*` |
 
-None is a secret, and the workflows use no secrets.
+None is a secret, and the workflows use no secrets. Set
+`DEFINITION_PREVIEW_PUBLISH_ROLE_ARN` only after `staging-preview-pdfs`
+exists, limited to `preview/next`.
 
 ## 5. Check the settings (developer)
 
@@ -366,7 +465,10 @@ It asks npm whether the kit is the latest and, through GitHub's `gh`
 command, checks that `illustrata.sourceRepository` is this repository, that
 the four variables exist (names only; it never reads a value), that
 `staging-candidates` is limited to `main` and that a ruleset applies to the
-default branch.
+default branch. When the release workflow runs on `preview/**` it also
+checks `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN`, that `staging-preview-pdfs`
+is limited to `preview/next` (or, with a note, `preview/*`), and that a
+ruleset applies to `preview/next`.
 
 ## 6. The first release (developer, then maintainer)
 

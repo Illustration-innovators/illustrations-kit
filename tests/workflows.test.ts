@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { checkClientWorkflows, checkCredentialedCommand, checkCredentialedScript, checkWorkflow, clientRules, normalizeRun, uiToolkitVersion, type WorkflowRules } from "../src/check-workflows.ts";
+import { checkClientWorkflows, checkCredentialedCommand, checkCredentialedScript, checkWorkflow, clientRules, normalizeRun, publishCallerPreview, uiToolkitVersion, type WorkflowRules } from "../src/check-workflows.ts";
+import { KNOWN_CHANNELS } from "../src/channels.ts";
 import { KIT_VERSION } from "../src/package.ts";
 import { kitRoot } from "./helpers.ts";
 
@@ -18,9 +19,13 @@ import { kitRoot } from "./helpers.ts";
  *  change this list only together with the job, and read the change. */
 const PUBLISH_RUNS: readonly string[] = [
   [
-    'head="$(git rev-parse --verify refs/remotes/origin/main)"',
+    'case "$GITHUB_REF" in',
+    '  refs/heads/main | refs/heads/preview/*) branch="${GITHUB_REF#refs/heads/}" ;;',
+    '  *) echo "This run is for $GITHUB_REF. Only main and preview/<channel> publish." >&2; exit 1 ;;',
+    "esac",
+    'head="$(git rev-parse --verify "refs/remotes/origin/$branch")"',
     'if [ "$head" != "$GITHUB_SHA" ]; then',
-    '  echo "This run is for $GITHUB_SHA, but main is now at $head. Not publishing; the run for main\'s head publishes." >&2',
+    '  echo "This run is for $GITHUB_SHA, but $branch is now at $head. Not publishing; the run for the head of $branch publishes." >&2',
     "  exit 1",
     "fi",
   ].join("\n"),
@@ -29,7 +34,10 @@ const PUBLISH_RUNS: readonly string[] = [
   'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check',
   [
     'missing=""',
-    '[ -n "$ROLE_ARN" ] || missing="$missing DEFINITION_PUBLISH_ROLE_ARN"',
+    'case "$GITHUB_REF" in',
+    '  refs/heads/main) [ -n "$ROLE_ARN" ] || missing="$missing DEFINITION_PUBLISH_ROLE_ARN" ;;',
+    '  *) [ -n "$PREVIEW_ROLE_ARN" ] || missing="$missing DEFINITION_PREVIEW_PUBLISH_ROLE_ARN" ;;',
+    "esac",
     '[ -n "$AWS_REGION_NAME" ] || missing="$missing DEFINITION_AWS_REGION"',
     '[ -n "$BUCKET" ] || missing="$missing DEFINITION_BUCKET"',
     'if [ -n "$missing" ]; then',
@@ -42,7 +50,7 @@ const PUBLISH_RUNS: readonly string[] = [
 
 /** The only environment variables that job may set, on a step. None at job
  *  or workflow level. */
-const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "PREVIEW_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
 
 /** The same for the job that publishes the kit to npm. */
 const NPM_RUNS: readonly string[] = [
@@ -252,9 +260,10 @@ describe("a job that can hold AWS credentials", () => {
   });
 
   it("lists exactly the credentialed jobs' run scripts, and the command reading passes each of the publish job's", () => {
-    const runsOf = (name: string) =>
-      (parse(readWorkflow(name)) as { jobs: { publish: { steps: { run?: string }[] } } }).jobs.publish.steps.flatMap((step) => (step.run === undefined ? [] : [normalizeRun(step.run)]));
+    const runsOf = (name: string, job = "publish") =>
+      (parse(readWorkflow(name)) as { jobs: Record<string, { steps: { run?: string }[] }> }).jobs[job]!.steps.flatMap((step) => (step.run === undefined ? [] : [normalizeRun(step.run)]));
     expect(runsOf("publish-release.yml")).toStrictEqual([...PUBLISH_RUNS]);
+    expect(runsOf("publish-release.yml", "publish-preview")).toStrictEqual([...PUBLISH_RUNS]);
     expect(runsOf("npm-publish.yml")).toStrictEqual([...NPM_RUNS]);
     for (const run of PUBLISH_RUNS) expect(checkCredentialedScript(run), run).toStrictEqual([]);
   });
@@ -319,9 +328,10 @@ describe("the command inputs", () => {
     });
   }
 
-  it("never reach the publish job, which can hold AWS credentials", () => {
-    const wf = parse(readWorkflow("publish-release.yml")) as { jobs: { publish: unknown } };
+  it("never reach the publish jobs, which can hold AWS credentials", () => {
+    const wf = parse(readWorkflow("publish-release.yml")) as { jobs: { publish: unknown; "publish-preview": unknown } };
     expect(JSON.stringify(wf.jobs.publish)).not.toMatch(/typecheck-command|test-command|TYPECHECK_COMMAND|TEST_COMMAND/);
+    expect(JSON.stringify(wf.jobs["publish-preview"])).not.toMatch(/typecheck-command|test-command|TYPECHECK_COMMAND|TEST_COMMAND/);
   });
 
   it("run the default for an empty or blank input, and the given command otherwise", () => {
@@ -334,27 +344,122 @@ describe("the command inputs", () => {
 
 describe("the reusable publish workflow", () => {
   type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown> };
-  type Job = { if?: string; needs?: string; permissions?: Record<string, string>; environment?: string; steps: Step[] };
+  type Job = { if?: string; needs?: string; permissions?: Record<string, string>; environment?: string; steps: (Step & { if?: string; env?: Record<string, string> })[] };
   const text = readWorkflow("publish-release.yml");
   const release = parse(text) as { on: { workflow_call: { inputs: Record<string, { required?: boolean }> } }; permissions: object; concurrency: object; jobs: Record<string, Job> };
-  const { test, publish } = release.jobs as { test: Job; publish: Job };
+  const { test, publish, "publish-preview": preview } = release.jobs as { test: Job; publish: Job; "publish-preview": Job };
   const indexOf = (steps: Step[], match: (s: Step) => boolean) => steps.findIndex(match);
 
-  it("takes exactly the role, region and bucket, grants nothing at workflow level, and runs one publish at a time without cancelling one", () => {
+  it("takes exactly the role, region and bucket, and the optional preview role, grants nothing at workflow level, and runs one publish at a time without cancelling one", () => {
     expect(Object.keys(release.on)).toStrictEqual(["workflow_call"]);
-    expect(Object.entries(release.on.workflow_call.inputs).map(([name, i]) => [name, i.required])).toStrictEqual([["role-arn", true], ["aws-region", true], ["bucket", true], ["typecheck-command", undefined], ["test-command", undefined]]);
+    expect(Object.entries(release.on.workflow_call.inputs).map(([name, i]) => [name, i.required])).toStrictEqual([
+      ["role-arn", true], ["aws-region", true], ["bucket", true], ["preview-role-arn", undefined], ["typecheck-command", undefined], ["test-command", undefined],
+    ]);
+    // Old callers pass no preview role: its default is empty, never another role.
+    expect((release.on.workflow_call.inputs["preview-role-arn"] as { default?: unknown }).default).toBe("");
     expect(release.permissions).toStrictEqual({});
     expect(release.concurrency).toStrictEqual({ group: "illustrations-kit-publish-${{ github.ref }}", "cancel-in-progress": false });
   });
 
-  it("runs both jobs only on main with publishing switched on", () => {
-    for (const job of [test, publish]) expect(job.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/main'");
+  it("runs the test job on main or a preview branch, publish only on main and publish-preview only on a preview branch with the preview role", () => {
+    expect(test.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview/'))");
+    expect(publish.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/main'");
+    expect(preview.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && startsWith(github.ref, 'refs/heads/preview/') && inputs.preview-role-arn != ''");
+  });
+
+  it("fixes each publish job's environment and role in the file, and the two jobs differ in nothing else", () => {
+    const role = (job: Job) => job.steps.find((x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@"))?.with;
+    expect([publish.environment, role(publish)]).toStrictEqual(["staging-candidates", { "role-to-assume": "${{ inputs.role-arn }}", "aws-region": "${{ inputs.aws-region }}" }]);
+    expect([preview.environment, role(preview)]).toStrictEqual(["staging-preview-pdfs", { "role-to-assume": "${{ inputs.preview-role-arn }}", "aws-region": "${{ inputs.aws-region }}" }]);
+    const rest = (job: Job) => JSON.stringify({ ...job, name: null, if: null, environment: null, steps: job.steps.map((x) => (x.uses?.startsWith("aws-actions/") ? { ...x, with: null } : x)) });
+    expect(rest(preview)).toBe(rest(publish));
+    // Nothing in either reads a channel or branch from the caller.
+    for (const job of [publish, preview]) expect(JSON.stringify(job)).not.toMatch(/inputs\.(channel|branch|ref)\b/);
+    const check = publish.steps.find((x) => /Repository variables not set/.test(x.run ?? ""));
+    expect(check?.env).toStrictEqual({ ROLE_ARN: "${{ inputs.role-arn }}", PREVIEW_ROLE_ARN: "${{ inputs.preview-role-arn }}", AWS_REGION_NAME: "${{ inputs.aws-region }}", BUCKET: "${{ inputs.bucket }}" });
+  });
+
+  /** Runs a script of the publish job in a made-up repository with main,
+   *  preview/next and a feature branch. */
+  const runScript = (script: string, env: Record<string, string>, setUp: (git: (...args: string[]) => string) => Record<string, string> = () => ({})) => {
+    const dir = mkdtempSync(join(tmpdir(), "illustrations-publish-ref-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Pat Builder", "-c", "user.email=pat@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
+      git("init", "--quiet");
+      git("commit", "--quiet", "--allow-empty", "-m", "first");
+      const main = git("rev-parse", "HEAD");
+      git("commit", "--quiet", "--allow-empty", "-m", "next work");
+      const next = git("rev-parse", "HEAD");
+      git("update-ref", "refs/remotes/origin/main", main);
+      git("update-ref", "refs/remotes/origin/preview/next", next);
+      git("update-ref", "refs/remotes/origin/feature/x", next);
+      const extra = setUp(git);
+      const vars: Record<string, string> = { main, next, ...extra };
+      const resolved = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v.replace(/^@(\w+)$/, (_m, name: string) => vars[name] ?? "")]));
+      return spawnSync("bash", ["-eo", "pipefail", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH ?? "", ...resolved } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("publishes only from the head of main or of a preview branch", () => {
+    const head = PUBLISH_RUNS[0]!;
+    expect(runScript(head, { GITHUB_REF: "refs/heads/main", GITHUB_SHA: "@main" }).status).toBe(0);
+    expect(runScript(head, { GITHUB_REF: "refs/heads/preview/next", GITHUB_SHA: "@next" }).status).toBe(0);
+    // main's head is not the preview branch's head, and the reverse.
+    expect(runScript(head, { GITHUB_REF: "refs/heads/preview/next", GITHUB_SHA: "@main" })).toMatchObject({ status: 1, stderr: expect.stringMatching(/^This run is for [a-f0-9]{40}, but preview\/next is now at [a-f0-9]{40}\. Not publishing; the run for the head of preview\/next publishes\.$/m) });
+    expect(runScript(head, { GITHUB_REF: "refs/heads/main", GITHUB_SHA: "@next" })).toMatchObject({ status: 1, stderr: expect.stringMatching(/but main is now at/) });
+    // Any other ref, even one whose commit is a branch's head.
+    for (const ref of ["refs/heads/feature/x", "refs/tags/v1.0.0", "refs/pull/3/merge", "refs/heads/preview", "refs/heads/previewnext", "refs/heads/mainline", ""]) {
+      expect(runScript(head, { GITHUB_REF: ref, GITHUB_SHA: "@next" }), ref).toMatchObject({ status: 1, stderr: expect.stringMatching(/Only main and preview\/<channel> publish\./) });
+    }
+    // A preview branch that is not on the remote.
+    expect(runScript(head, { GITHUB_REF: "refs/heads/preview/gone", GITHUB_SHA: "@next" }).status).not.toBe(0);
+  });
+
+  it("requires the role of the run's branch", () => {
+    const check = PUBLISH_RUNS[4]!;
+    const set = { AWS_REGION_NAME: "r", BUCKET: "b" };
+    expect(runScript(check, { ...set, GITHUB_REF: "refs/heads/main", ROLE_ARN: "a" }).status).toBe(0);
+    expect(runScript(check, { ...set, GITHUB_REF: "refs/heads/main", PREVIEW_ROLE_ARN: "p" }).stderr).toBe("Repository variables not set: DEFINITION_PUBLISH_ROLE_ARN\n");
+    expect(runScript(check, { ...set, GITHUB_REF: "refs/heads/preview/next", PREVIEW_ROLE_ARN: "p" }).status).toBe(0);
+    expect(runScript(check, { ...set, GITHUB_REF: "refs/heads/preview/next", ROLE_ARN: "a" }).stderr).toBe("Repository variables not set: DEFINITION_PREVIEW_PUBLISH_ROLE_ARN\n");
+    expect(runScript(check, { GITHUB_REF: "refs/heads/preview/next" }).stderr).toBe("Repository variables not set: DEFINITION_PREVIEW_PUBLISH_ROLE_ARN DEFINITION_AWS_REGION DEFINITION_BUCKET\n");
+  });
+
+  it("checks the release target first in the test job: the ref, a known channel and the preview role", () => {
+    const first = test.steps[0]!;
+    expect(first).toMatchObject({ name: "Release target", env: { ROLE_ARN: "${{ inputs.role-arn }}", PREVIEW_ROLE_ARN: "${{ inputs.preview-role-arn }}" } });
+    expect(first.if).toBeUndefined();
+    // The workflow's list of channels is the kit's.
+    expect(/^KNOWN_CHANNELS="([a-z0-9 ]*)"$/m.exec(first.run!)?.[1]?.split(" ")).toStrictEqual([...KNOWN_CHANNELS]);
+    // An exact match, not a grep through a pipe.
+    expect(first.run).toMatch(/\[\[ "\$channel" =~ \^\[a-z\]\[a-z0-9\]\{0,15\}\$ \]\]/);
+    expect(first.run).not.toMatch(/grep/);
+    const target = (env: Record<string, string>) => runScript(first.run!, env);
+    const main = "arn:aws:iam::000000000000:role/main-publisher";
+    const pre = "arn:aws:iam::000000000000:role/pdf-publisher-x-preview";
+    expect(target({ GITHUB_REF: "refs/heads/main", ROLE_ARN: main })).toMatchObject({ status: 0, stdout: "Publishing plain names from main (job publish, environment staging-candidates).\n" });
+    // main's role is not judged by its name: a publisher named ...-preview passes on main.
+    expect(target({ GITHUB_REF: "refs/heads/main", ROLE_ARN: pre }).status).toBe(0);
+    expect(target({ GITHUB_REF: "refs/heads/preview/next", ROLE_ARN: main, PREVIEW_ROLE_ARN: pre })).toMatchObject({ status: 0, stdout: "Publishing channel next names from refs/heads/preview/next (job publish-preview, environment staging-preview-pdfs).\n" });
+    expect(target({ GITHUB_REF: "refs/heads/preview/next", PREVIEW_ROLE_ARN: "" })).toMatchObject({ status: 1, stderr: expect.stringMatching(/DEFINITION_PREVIEW_PUBLISH_ROLE_ARN.*staging-preview-pdfs/) });
+    // The same role twice, and a preview role whose name says otherwise.
+    expect(target({ GITHUB_REF: "refs/heads/preview/next", ROLE_ARN: pre, PREVIEW_ROLE_ARN: pre })).toMatchObject({ status: 1, stderr: expect.stringMatching(/preview-role-arn is the same role as role-arn/) });
+    expect(target({ GITHUB_REF: "refs/heads/preview/next", ROLE_ARN: pre, PREVIEW_ROLE_ARN: main })).toMatchObject({ status: 1, stderr: expect.stringMatching(/ends in -preview/) });
+    for (const ref of ["refs/heads/preview/beta", "refs/heads/preview/main", "refs/heads/preview/Next", "refs/heads/preview/next/x", "refs/heads/preview/a/next", "refs/heads/preview/", "refs/heads/preview/next;x", "refs/heads/preview/next x", "refs/heads/preview/*"]) {
+      expect(target({ GITHUB_REF: ref, ROLE_ARN: main, PREVIEW_ROLE_ARN: pre }), ref).toMatchObject({ status: 1, stderr: expect.stringMatching(/is not the branch of a known release channel \(known: next\)/) });
+    }
+    for (const ref of ["refs/heads/feature/x", "refs/tags/v1.0.0", "refs/pull/3/merge", ""]) {
+      expect(target({ GITHUB_REF: ref, ROLE_ARN: main, PREVIEW_ROLE_ARN: pre }), ref).toMatchObject({ status: 1, stderr: expect.stringMatching(/Releases publish only from main or preview\/<channel>/) });
+    }
   });
 
   it("runs the tests in a job with no AWS access, and passes nothing to the publish job", () => {
-    expect(Object.keys(release.jobs)).toStrictEqual(["test", "publish"]);
+    expect(Object.keys(release.jobs)).toStrictEqual(["test", "publish", "publish-preview"]);
     expect(test.permissions).toStrictEqual({ contents: "read" });
     expect(test.steps.map((s) => s.run).filter(Boolean)).toStrictEqual([
+      test.steps[0]!.run,
       "npm ci --ignore-scripts",
       "bash node_modules/@illustrata/illustrations-kit/scripts/install-typst.sh",
       "npx --no-install illustrations doctor",
@@ -363,17 +468,18 @@ describe("the reusable publish workflow", () => {
       'npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases"',
     ]);
     expect(publish.needs).toBe("test");
+    expect(preview.needs).toBe("test");
     expect(text).not.toMatch(/upload-artifact|download-artifact|outputs:/);
     // No package cache where credentials may be held: another job writes it.
     expect(publish.steps.find((s) => s.uses?.startsWith("actions/setup-node@"))?.with).toStrictEqual({ "node-version-file": ".nvmrc" });
   });
 
-  it("has the publish job check out, stop unless at main's head, install without scripts, build and check its own release, and only then take credentials", () => {
-    const s = publish.steps;
-    expect(publish.permissions).toStrictEqual({ contents: "read", "id-token": "write" });
-    expect(publish.environment).toBe("staging-candidates");
-    const checkout = indexOf(s, (x) => x.uses?.startsWith("actions/checkout@") ?? false);
-    const headCheck = indexOf(s, (x) => /git rev-parse --verify refs\/remotes\/origin\/main/.test(x.run ?? "") && /"\$head" != "\$GITHUB_SHA"/.test(x.run ?? "") && /exit 1/.test(x.run ?? ""));
+  it.each(["publish", "publish-preview"])("has the %s job check out, stop unless at its branch's head, install without scripts, build and check its own release, and only then take credentials", (name) => {
+    const job = release.jobs[name]!;
+    const s = job.steps;
+    expect(job.permissions).toStrictEqual({ contents: "read", "id-token": "write" });
+    const checkout = indexOf(s, (x) => x.run === undefined && (x.uses?.startsWith("actions/checkout@") ?? false));
+    const headCheck = indexOf(s, (x) => normalizeRun(x.run ?? "") === PUBLISH_RUNS[0]);
     const install = indexOf(s, (x) => x.run === "npm ci --ignore-scripts");
     const build = indexOf(s, (x) => x.run === PUBLISH_RUNS[2]);
     const check = indexOf(s, (x) => x.run === PUBLISH_RUNS[3]);
@@ -520,7 +626,7 @@ jobs:
     ["another input", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n      tool-dir: x\n", /^the job that calls publish-release\.yml may not have with "tool-dir"; its with may hold only role-arn, aws-region, bucket, typecheck-command, test-command$/],
     ["no switch", "    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'\n", "", /must have if exactly "vars\.DEFINITION_PUBLISH_ENABLED == 'true'"$/],
     ["another switch", "== 'true'", "!= 'false'", /must have if exactly/],
-    ["another branch", "      - main\n", "      - main\n      - staging\n", /must have on exactly \{"push":\{"branches":\["main"\]\},"workflow_dispatch":null\}$/],
+    ["another branch", "      - main\n", "      - main\n      - staging\n", /must have on exactly \{"push":\{"branches":\["main"\]\},"workflow_dispatch":null\} or \{"push":\{"branches":\["main","preview\/\*\*"\]\},"workflow_dispatch":null\} or \{"push":\{"branches":\["main","preview\/\*\*"\]\}\}$/],
     ["a path filter", "      - main\n", "      - main\n    paths:\n      - products/**\n", /must have on exactly/],
     ["a pull request trigger", "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n", /must have on exactly/],
     ["inputs for a manual run", "  workflow_dispatch:\n", "  workflow_dispatch:\n    inputs:\n      a:\n        type: string\n", /must have on exactly/],
@@ -544,7 +650,7 @@ jobs:
     ["a job name of its own, which renames the check", "    permissions:\n", "    name: Checks\n    permissions:\n", /^the job that calls client-ci\.yml may not have "name"$/],
     ["a condition", "    permissions:\n", "    if: github.actor != 'x'\n    permissions:\n", /may not have "if"/],
     ["a renamed job", "  ci:\n", "  checks:\n", /must have one job, named ci \(it has checks\)/],
-    ["no pull requests", "  pull_request:\n", "", /^a workflow that calls client-ci\.yml must have on exactly \{"pull_request":null,"push":\{"branches":\["main"\]\}\}$/],
+    ["no pull requests", "  pull_request:\n", "", /^a workflow that calls client-ci\.yml must have on exactly \{"pull_request":null,"push":\{"branches":\["main"\]\}\} or \{"pull_request":null,"push":\{"branches":\["main","preview\/\*\*"\]\}\}$/],
     ["a branches filter", "  pull_request:\n", "  pull_request:\n    branches:\n      - main\n", /must have on exactly/],
     ["a paths filter", "  pull_request:\n", "  pull_request:\n    paths:\n      - products/**\n", /must have on exactly/],
     ["a types filter", "  pull_request:\n", "  pull_request:\n    types:\n      - opened\n", /must have on exactly/],
@@ -583,6 +689,123 @@ jobs:
     expect(job("    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n    steps:\n      - run: npm ci --ignore-scripts\n")[0]).toMatch(credentials);
     expect(job(`    runs-on: ubuntu-latest\n    steps:\n      - uses: ${AWS}\n`)[0]).toMatch(credentials);
     expect(job("    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n")[0]).toMatch(/not pinned to a full commit SHA/);
+  });
+});
+
+/* ---------- release channels ---------- */
+
+/** The callers of a repository with release channels: main and preview/**. */
+const channelCi = (version = "1.2.3") => clientCi(version).replace("      - main\n", "      - main\n      - preview/**\n");
+const channelRelease = (version = "1.2.3") =>
+  clientRelease(version)
+    .replace("      - main\n", "      - main\n      - preview/**\n")
+    .replace("      bucket: ${{ vars.DEFINITION_BUCKET }}\n", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n      preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}\n");
+
+describe("a client repository's workflows with release channels", () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const repo = (files: Record<string, string>) => {
+    const root = mkdtempSync(join(tmpdir(), "illustrations-workflows-channels-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, ".github", "workflows", name), text);
+    return root;
+  };
+  const check = (files: Record<string, string>) => checkClientWorkflows(repo(files), clientRules("1.2.3")).map((p) => p.message);
+  const withRelease = (change: (text: string) => string) => check({ "pdf-ci.yml": channelCi(), "pdf-release.yml": change(channelRelease()) });
+  const on = /^a workflow that calls publish-release\.yml must have on exactly \{"push":\{"branches":\["main"\]\},"workflow_dispatch":null\} or /;
+  const exactly = /^the job that calls publish-release\.yml must have with exactly \{"role-arn":"\$\{\{ vars\.DEFINITION_PUBLISH_ROLE_ARN \}\}","aws-region":"\$\{\{ vars\.DEFINITION_AWS_REGION \}\}","bucket":"\$\{\{ vars\.DEFINITION_BUCKET \}\}","preview-role-arn":"\$\{\{ vars\.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN \}\}"\}/;
+
+  it("pass on main and preview/**, with or without a manual run, beside old-style callers", () => {
+    expect(check({ "pdf-ci.yml": channelCi(), "pdf-release.yml": channelRelease() })).toStrictEqual([]);
+    expect(withRelease((t) => t.replace("  workflow_dispatch:\n", ""))).toStrictEqual([]);
+    // Either caller may move on its own: CI on preview branches, publishing from main only.
+    expect(check({ "ci.yml": channelCi(), "release.yml": clientRelease() })).toStrictEqual([]);
+    expect(check({ "ci.yml": clientCi(), "release.yml": channelRelease() })).toStrictEqual([]);
+    // The command inputs still go with either shape.
+    expect(withRelease((t) => `${t}      test-command: npm run pdf:test\n`)).toStrictEqual([]);
+  });
+
+  it("refuse a main-only publish caller without its manual run, as before", () => {
+    expect(check({ "ci.yml": clientCi(), "release.yml": clientRelease().replace("  workflow_dispatch:\n", "") }).join("\n")).toMatch(on);
+  });
+
+  it.each([
+    ["preview/* (one star)", "      - preview/**\n", "      - preview/*\n"],
+    ["one preview branch named", "      - preview/**\n", "      - preview/next\n"],
+    ["the branches the other way round", "      - main\n      - preview/**\n", "      - preview/**\n      - main\n"],
+    ["any branch", "      - preview/**\n", "      - '**'\n"],
+    ["a third branch", "      - preview/**\n", "      - preview/**\n      - staging\n"],
+    ["preview branches without main", "      - main\n", ""],
+    ["tags", "      - preview/**\n", "      - preview/**\n    tags:\n      - v*\n"],
+    ["a path filter", "      - preview/**\n", "      - preview/**\n    paths:\n      - pdf/**\n"],
+    ["pull requests", "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n"],
+    ["branches-ignore", "    branches:\n      - main\n      - preview/**\n", "    branches-ignore:\n      - feature/**\n"],
+  ])("refuse a channel publish caller with %s", (_what, from, to) => {
+    expect(withRelease((t) => {
+      expect(t).toContain(from);
+      return t.replace(from, to);
+    }).join("\n")).toMatch(new RegExp(on.source, "m"));
+  });
+
+  it("refuse flow-style branches", () => {
+    expect(withRelease((t) => t.replace("    branches:\n      - main\n      - preview/**\n", "    branches: [main, 'preview/**']\n"))).toContain("uses a flow collection ({ ... } or [ ... ]); write it in block style");
+  });
+
+  it("require preview-role-arn, exactly the preview role variable, with preview branches", () => {
+    expect(withRelease((t) => t.replace("      preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}\n", "")).join("\n")).toMatch(new RegExp(exactly.source, "m"));
+    // main's role, a literal, or an expression: not the preview role variable.
+    for (const value of ["${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "arn:aws:iam::000000000000:role/x", "${{ github.ref == 'refs/heads/main' && vars.A || vars.B }}", "${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN_2 }}"]) {
+      const found = withRelease((t) => t.replace("${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}", value));
+      expect(found, value).toHaveLength(1);
+      expect(found[0], value).toMatch(exactly);
+    }
+  });
+
+  it("refuse the screens' publishing settings in the kit's publish caller (the mirror of the UI guard)", () => {
+    const found = withRelease((t) => t.replace("${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}", "${{ vars.ILLUSTRATA_PREVIEW_PUBLISH_ROLE_ARN }}"));
+    expect(found).toContain("the job that calls publish-release.yml has preview-role-arn from vars.ILLUSTRATA_PREVIEW_PUBLISH_ROLE_ARN, one of the screens' publishing settings (ILLUSTRATA_*); the kit publishes with its own (DEFINITION_*)");
+    expect(found.some((m) => exactly.test(m))).toBe(true);
+    const main = check({ "ci.yml": clientCi(), "release.yml": clientRelease().replace("${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "${{ vars.ILLUSTRATA_PUBLISH_ROLE_ARN }}") });
+    expect(main).toContain("the job that calls publish-release.yml has role-arn from vars.ILLUSTRATA_PUBLISH_ROLE_ARN, one of the screens' publishing settings (ILLUSTRATA_*); the kit publishes with its own (DEFINITION_*)");
+  });
+
+  it("refuse preview-role-arn on a caller that runs on main only", () => {
+    const release = clientRelease().replace("      bucket: ${{ vars.DEFINITION_BUCKET }}\n", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n      preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}\n");
+    expect(check({ "ci.yml": clientCi(), "release.yml": release })).toStrictEqual([
+      "the job that calls publish-release.yml may pass preview-role-arn only when its file also runs on a push to preview/** (on: push: branches: - main - preview/**)",
+    ]);
+  });
+
+  it("read the inputs against the shape the job's inputs point to when the triggers fit none", () => {
+    const found = withRelease((t) => t.replace("      - preview/**\n", "      - preview/*\n"));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(on);
+  });
+
+  it("refuse a CI caller on other branches", () => {
+    for (const branches of ["      - main\n      - preview/*\n", "      - main\n      - '**'\n", "      - preview/**\n"]) {
+      const found = check({ "ci.yml": clientCi().replace("      - main\n", branches), "release.yml": clientRelease() });
+      expect(found, branches).toStrictEqual([
+        'a workflow that calls client-ci.yml must have on exactly {"pull_request":null,"push":{"branches":["main"]}} or {"pull_request":null,"push":{"branches":["main","preview/**"]}}',
+      ]);
+    }
+  });
+
+  it("say whether the publish caller runs on preview branches", () => {
+    expect(publishCallerPreview(repo({ "ci.yml": clientCi(), "release.yml": clientRelease() }))).toBe(false);
+    expect(publishCallerPreview(repo({ "ci.yml": channelCi(), "release.yml": clientRelease() }))).toBe(false);
+    expect(publishCallerPreview(repo({ "pdf-ci.yml": channelCi(), "pdf-release.yml": channelRelease() }))).toBe(true);
+    expect(publishCallerPreview(repo({}))).toBe(false);
+  });
+
+  it("pass as docs/CLIENT_REPO_SETUP.md shows them, at this kit's version", () => {
+    const setup = readFileSync(join(kitRoot, "docs", "CLIENT_REPO_SETUP.md"), "utf8");
+    const files = [...setup.matchAll(/#### `\.github\/workflows\/([a-z-]+\.yml)` with release channels\n\n```yaml\n([^]*?)```/g)].map((m) => [m[1]!, m[2]!] as const);
+    expect(files.map(([name]) => name)).toStrictEqual(["pdf-ci.yml", "pdf-release.yml"]);
+    const root = repo(Object.fromEntries(files.map(([name, text]) => [name, text.replaceAll("@v<version>", `@v${KIT_VERSION}`)])));
+    expect(checkClientWorkflows(root)).toStrictEqual([]);
+    expect(publishCallerPreview(root)).toBe(true);
   });
 });
 
@@ -663,7 +886,7 @@ describe("a repository with the UI toolkit's workflows too", () => {
     const root = repo(files, pkg);
     return checkClientWorkflows(root, clientRules("1.2.3", uiToolkitVersion(root))).map((p) => p.message);
   };
-  const all = (ui: Partial<Record<"ui-ci.yml" | "ui-release.yml", string>> = {}) => ({ "ci.yml": clientCi(), "release.yml": clientRelease(), "ui-ci.yml": uiCi(), "ui-release.yml": uiRelease(), ...ui });
+  const all = (ui: Partial<Record<"ci.yml" | "release.yml" | "ui-ci.yml" | "ui-release.yml", string>> = {}) => ({ "ci.yml": clientCi(), "release.yml": clientRelease(), "ui-ci.yml": uiCi(), "ui-release.yml": uiRelease(), ...ui });
 
   it("pass with both toolkits' callers, whatever the UI toolkit's inputs", () => {
     expect(check(all())).toStrictEqual([]);
@@ -714,7 +937,7 @@ describe("a repository with the UI toolkit's workflows too", () => {
 
   it("hold a UI publish call's file to a push to main, and optionally a manual run", () => {
     const triggers = "on:\n  push:\n    branches:\n      - main\n  workflow_dispatch:\n";
-    const only = "the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), and may add workflow_dispatch; nothing else";
+    const only = "the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), and may add workflow_dispatch; nothing else";
     const message = `a workflow that calls ${only}`;
     expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  push:\n    branches:\n      - main\n") }))).toStrictEqual([]);
     expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, `${triggers}  pull_request:\n`) }))).toStrictEqual([message]);
@@ -724,6 +947,76 @@ describe("a repository with the UI toolkit's workflows too", () => {
     expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  push:\n    branches:\n      - main\n    paths:\n      - ui/**\n  workflow_dispatch:\n") }))).toStrictEqual([message]);
     // The CI call keeps its pull requests.
     expect(check(all({ "ui-ci.yml": uiCi().replace("  pull_request:\n", "  pull_request:\n  schedule:\n    - cron: \"0 0 * * *\"\n") }))).toStrictEqual([]);
+  });
+
+  it("pass the UI toolkit's documented callers with release channels, as its docs/CLIENT_REPO_SETUP.md writes them (quoted branch pattern)", () => {
+    const ci = `name: UI CI
+on:
+  push:
+    branches:
+      - main
+      - 'preview/**'
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ui-ci-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ci:
+    uses: ${UI_CALL}/client-ci.yml@v0.6.0
+    permissions:
+      contents: read
+    with:
+      ci-command: npm run ui:ci
+`;
+    const release = `name: UI Release
+on:
+  push:
+    branches:
+      - main
+      - 'preview/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ui-release-\${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release-illustration:
+    if: vars.ILLUSTRATA_PUBLISH_ENABLED == 'true'
+    uses: ${UI_CALL}/publish-release.yml@v0.6.0
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: \${{ vars.ILLUSTRATA_PUBLISH_ROLE_ARN }}
+      preview-role-arn: \${{ vars.ILLUSTRATA_PREVIEW_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.ILLUSTRATA_AWS_REGION }}
+      bucket: \${{ vars.ILLUSTRATA_RELEASE_BUCKET }}
+      tool-dir: ui/illustration
+      ci-command: npm run ui:ci
+`;
+    const pkg = { devDependencies: { "@illustrata/client-sdk": "0.6.0" } };
+    expect(check({ "pdf-ci.yml": channelCi(), "pdf-release.yml": channelRelease(), "ui-ci.yml": ci, "ui-release.yml": release }, pkg)).toStrictEqual([]);
+    expect(check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "ui-ci.yml": ci, "ui-release.yml": release }, pkg)).toStrictEqual([]);
+  });
+
+  it("hold a UI publish call's file to main and preview/** too, for release channels", () => {
+    const triggers = "on:\n  push:\n    branches:\n      - main\n  workflow_dispatch:\n";
+    const channels = (to: string) => uiRelease().replace(triggers, to).replace("      tool-dir: ui/illustration\n", "      tool-dir: ui/illustration\n      preview-role-arn: ${{ vars.ILLUSTRATA_PREVIEW_PUBLISH_ROLE_ARN }}\n");
+    expect(check(all({ "ui-release.yml": channels("on:\n  push:\n    branches:\n      - main\n      - preview/**\n  workflow_dispatch:\n") }))).toStrictEqual([]);
+    expect(check(all({ "ui-release.yml": channels("on:\n  push:\n    branches:\n      - main\n      - preview/**\n") }))).toStrictEqual([]);
+    const message = "a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), and may add workflow_dispatch; nothing else";
+    for (const branches of ["      - main\n      - preview/*\n", "      - preview/**\n", "      - main\n      - preview/**\n      - staging\n", "      - preview/**\n      - main\n"]) {
+      expect(check(all({ "ui-release.yml": channels(`on:\n  push:\n    branches:\n${branches}`) })), branches).toStrictEqual([message]);
+    }
+    // The PDF side's preview role is refused like its other settings.
+    expect(check(all({ "ui-release.yml": channels(triggers).replace("ILLUSTRATA_PREVIEW_PUBLISH_ROLE_ARN", "DEFINITION_PREVIEW_PUBLISH_ROLE_ARN") }))).toStrictEqual([
+      "job release-illustration calls the UI toolkit's publish-release.yml with preview-role-arn from vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN, one of the PDF products' publishing settings (DEFINITION_*); the UI toolkit publishes with its own (ILLUSTRATA_*)",
+    ]);
+    // Both toolkits with channels in one repository.
+    expect(check(all({ "ci.yml": channelCi(), "release.yml": channelRelease(), "ui-release.yml": channels("on:\n  push:\n    branches:\n      - main\n      - preview/**\n  workflow_dispatch:\n") }))).toStrictEqual([]);
   });
 
   it("refuse a UI publish call given the PDF products' publishing settings, however it is written", () => {

@@ -121,7 +121,7 @@ describe("products in another folder", () => {
     const { status, stdout, stderr } = illustrations(root, ["build-release", "--out", join(root, "out")]);
     expect(stderr).toBe("");
     expect(status).toBe(0);
-    expect(stdout).toMatch(/^Built sample-client--sample-one release [0-9a-f]{64}\n/);
+    expect(stdout).toMatch(/^Channel: none, plain names <clientKey>--<productKey> as main publishes \(no --channel\)\nBuilt sample-client--sample-one release [0-9a-f]{64}\n/);
     expect(illustrations(root, ["build-release", "nope"]).stderr).toMatch(/\(pdf\/nope\/product\.ts\)/);
   });
 

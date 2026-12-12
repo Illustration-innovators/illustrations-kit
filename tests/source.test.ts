@@ -87,7 +87,7 @@ describe("the source repository", () => {
       git("init", "--quiet");
       git("add", "-A");
       git("commit", "--quiet", "-m", "first");
-      const actions = (repository: string) => ({ GITHUB_ACTIONS: "true", GITHUB_SHA: git("rev-parse", "HEAD"), GITHUB_RUN_NUMBER: "1", GITHUB_RUN_ID: "2", GITHUB_REPOSITORY: repository });
+      const actions = (repository: string) => ({ GITHUB_ACTIONS: "true", GITHUB_SHA: git("rev-parse", "HEAD"), GITHUB_RUN_NUMBER: "1", GITHUB_RUN_ID: "2", GITHUB_REPOSITORY: repository, GITHUB_REF: "refs/heads/main" });
       const wrong = /^sourceRepository is sample-org\/sample-illustrations, but this is sample-org\/other\./m;
 
       const refused = illustrations(project, ["build-release"], actions("sample-org/other"));

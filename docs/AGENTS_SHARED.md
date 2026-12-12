@@ -167,6 +167,11 @@ By default a JSON caller gets Coherent's response as sent plus a small
   tag. Do not add steps, permissions, secrets or inputs to them;
   `npx --no-install illustrations check-workflows` refuses any change of form.
 - Publishing activates nothing. Nobody publishes from a laptop.
+- `main` publishes `<clientKey>--<productKey>`. A repository with release
+  channels also publishes `preview/next` as `<clientKey>--next--<productKey>`,
+  for the staging Next set-up only; production refuses those names. Work
+  reaches production only by merging its own branch to `main`: never merge
+  a preview branch into `main` or into a feature branch.
 - Text files are LF. The same commit must give the same release ID on every
   machine.
 

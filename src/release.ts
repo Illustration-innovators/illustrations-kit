@@ -1,6 +1,9 @@
 /* Building a release folder.
 
-   A release is one folder, dist/releases/<definitionKey>/<releaseId>/:
+   A release is one folder, dist/releases/<definitionKey>/<releaseId>/.
+   definitionKey is <clientKey>--<productKey>, or, for a build of a release
+   channel, <clientKey>--<channel>--<productKey> (src/channels.ts); it is in
+   contract.json, so a channel's release ID differs from main's.
 
    release.json     written last; see writeReleaseJson for the key order
    logic.mjs        prepare and shape for every operation, bundled into one
@@ -44,6 +47,7 @@ import { pathToFileURL } from "node:url";
 import { build, version as esbuildVersion } from "esbuild";
 import ts from "typescript";
 import { bundledFileProblems, kitImports, labelKitModules } from "./bundle.ts";
+import { checkChannel, definitionKeyChannel, definitionKeyFor } from "./channels.ts";
 import { checkDeclarations, checkDeclaredSources, documentKeyProblems, findUnsourced, type CheckProblem } from "./checks.ts";
 import { goldenPath, jsonText, listCases, loadCase, loadCase2, loadPreparedOn, readGolden, runDesignCase, runSavedCase } from "./fixtures.ts";
 import { fontCodePoints } from "./fonts.ts";
@@ -131,7 +135,9 @@ export async function loadSourceLogic(repoRoot: string, productKey: string): Pro
   return mod.default;
 }
 
-export const definitionKeyOf = (p: Pick<AnyProductDefinition, "clientKey" | "productKey">) => `${p.clientKey}--${p.productKey}`;
+/** The product's definition key: <clientKey>--<productKey>, or with a
+ *  release channel <clientKey>--<channel>--<productKey>. */
+export const definitionKeyOf = (p: Pick<AnyProductDefinition, "clientKey" | "productKey">, channel: string | null = null) => definitionKeyFor(p.clientKey, p.productKey, channel);
 
 const KEY = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -592,7 +598,7 @@ function manifestRuns(runs: ProductDefinition2["operations"][string]["runs"]): R
  *  responseData (response.ts) goes on each operation after workbook and
  *  outputNames (contract 1) or runs and runOrder (contract 2), before
  *  request and model. */
-export function contractJson(product: AnyProductDefinition, outputNames: OutputNamesByWorkbook = {}, responseData: ResponseDataTable = {}): Record<string, unknown> {
+export function contractJson(product: AnyProductDefinition, outputNames: OutputNamesByWorkbook = {}, responseData: ResponseDataTable = {}, channel: string | null = null): Record<string, unknown> {
   if (runtimeContractOf(product) === 2) {
     const p = product as ProductDefinition2;
     const operations: Record<string, unknown> = {};
@@ -601,7 +607,7 @@ export function contractJson(product: AnyProductDefinition, outputNames: OutputN
     }
     return {
       schemaVersion: 2,
-      definitionKey: definitionKeyOf(p),
+      definitionKey: definitionKeyOf(p, channel),
       contractVersion: p.contractVersion,
       services: manifestServices(p, outputNames),
       serviceOrder: manifestServiceOrder(p),
@@ -622,7 +628,7 @@ export function contractJson(product: AnyProductDefinition, outputNames: OutputN
   }
   return {
     schemaVersion: 1,
-    definitionKey: definitionKeyOf(product),
+    definitionKey: definitionKeyOf(product, channel),
     contractVersion: product.contractVersion,
     operations,
     ...declaredParts(product),
@@ -736,7 +742,16 @@ export interface ReleaseManifest2 extends Omit<ReleaseManifest1, "schemaVersion"
 export type ReleaseManifest = ReleaseManifest1 | ReleaseManifest2;
 
 /** release.json's top-level keys, in order, for each schemaVersion
- *  ("build" may follow, only in CI). */
+ *  ("build" may follow, only in CI).
+ *
+ *  Not written yet, by design: where a publish came from. The portal
+ *  refuses unknown keys, so the kit writes it only once a portal that
+ *  accepts it is live in staging and production. It is to be one optional
+ *  top-level object, "source": { "channel", "ref", "repositoryId", "runId",
+ *  "runAttempt" }, last, after build; written only in CI and, like build,
+ *  in no hashed file and ignored when a release.json already published is
+ *  compared (checkExistingReleaseJson in src/publish.ts). Until then the
+ *  channel is read from definitionKey (src/channels.ts). */
 export const MANIFEST_KEYS_1 = [
   "schemaVersion", "kind", "definitionKey", "clientKey", "productKey", "contractVersion", "runtime", "operations",
   "documents", "constants", "derivations", "sourceRepository", "sourceCommit", "files", "releaseId",
@@ -816,6 +831,8 @@ export function releaseManifest(args: {
   sourceRepository: string;
   sourceCommit: string | null;
   build?: BuildInfo;
+  /** The release channel (src/channels.ts); plain names when null or left out. */
+  channel?: string | null;
   /** The checked tables from response.ts (outputNamesFor); none when left out. */
   outputNames?: OutputNamesByWorkbook;
   /** The checked responseData from response.ts (responseDataFor); none when left out. */
@@ -836,7 +853,7 @@ export function releaseManifest(args: {
   const manifest: ReleaseManifest1 = {
     schemaVersion: 1,
     kind: "product-definition",
-    definitionKey: definitionKeyOf(product),
+    definitionKey: definitionKeyOf(product, args.channel ?? null),
     clientKey: product.clientKey,
     productKey: product.productKey,
     contractVersion: product.contractVersion,
@@ -863,6 +880,7 @@ function releaseManifest2(args: {
   sourceRepository: string;
   sourceCommit: string | null;
   build?: BuildInfo;
+  channel?: string | null;
   outputNames?: OutputNamesByWorkbook;
   responseData?: ResponseDataTable;
 }): ReleaseManifest2 {
@@ -875,7 +893,7 @@ function releaseManifest2(args: {
   const manifest: ReleaseManifest2 = {
     schemaVersion: 2,
     kind: "product-definition",
-    definitionKey: definitionKeyOf(product),
+    definitionKey: definitionKeyOf(product, args.channel ?? null),
     clientKey: product.clientKey,
     productKey: product.productKey,
     contractVersion: product.contractVersion,
@@ -926,8 +944,14 @@ export async function buildRelease(args: {
   sourceRepository: string;
   sourceCommit: string | null;
   build?: BuildInfo;
+  /** The release channel (src/channels.ts): its name goes into the
+   *  definition key, and so into contract.json and the release ID. Plain
+   *  names, as main publishes, when null or left out. */
+  channel?: string | null;
 }): Promise<BuiltRelease> {
   const { repoRoot, productKey } = args;
+  const channel = args.channel ?? null;
+  if (channel !== null) checkChannel(channel);
   const productDir = productDirFor(repoRoot, productKey);
   const where = productPath(repoRoot, productKey);
   const fence = await importFenceProblems(repoRoot, productKey);
@@ -978,7 +1002,7 @@ export async function buildRelease(args: {
   const data = responseDataFor(product, responseExports.responseData, models, productsFolderOf(repoRoot));
   if (data.problems.length) throw new Error(`${where}/${RESPONSE_FILE} breaks the responseData rules:\n${data.problems.join("\n")}`);
   const responseData = data.table;
-  files.push({ path: "contract.json", bytes: Buffer.from(jsonText(contractJson(product, outputNames, responseData)), "utf8") });
+  files.push({ path: "contract.json", bytes: Buffer.from(jsonText(contractJson(product, outputNames, responseData, channel)), "utf8") });
 
   files.push(...documentFiles(productDir, product));
 
@@ -1008,7 +1032,7 @@ export async function buildRelease(args: {
   if (crlf.length) throw new Error(`Release files with CRLF line endings:\n${crlf.join("\n")}`);
 
   const described = describeFiles(files);
-  const manifest = releaseManifest({ product, files: described, sourceRepository: args.sourceRepository, sourceCommit: args.sourceCommit, build: args.build, outputNames, responseData });
+  const manifest = releaseManifest({ product, files: described, sourceRepository: args.sourceRepository, sourceCommit: args.sourceCommit, build: args.build, channel, outputNames, responseData });
   for (const doc of Object.values(manifest.documents)) {
     if (!described.some((f) => f.path === doc.entry)) throw new Error(`document entry ${doc.entry} is not in the file list`);
   }
@@ -1360,7 +1384,8 @@ export function verifyReleaseDir(dir: string): string[] {
   const id = sha256Hex(JSON.stringify(manifest.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size, contentType: f.contentType }))));
   if (id !== manifest.releaseId) out.push(`releaseId ${manifest.releaseId} does not match the file list (${id})`);
   if (relative(join(dir, ".."), dir) !== manifest.releaseId) out.push("the folder name is not the release ID");
-  if (manifest.definitionKey !== `${manifest.clientKey}--${manifest.productKey}`) out.push("definitionKey is not <clientKey>--<productKey>");
+  const key = definitionKeyChannel(manifest.definitionKey, manifest.clientKey, manifest.productKey);
+  if ("problem" in key) out.push(key.problem);
   for (const required of ["logic.mjs", "contract.json"]) if (!listed.includes(required)) out.push(`${required} is missing`);
   out.push(...manifestVersionProblems(manifest));
   // contract.json is in the release ID and release.json is not, so
