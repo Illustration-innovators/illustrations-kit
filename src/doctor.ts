@@ -7,11 +7,13 @@
    installed, no access) is an "info", never a failure. Only the names of
    repository variables are read, never their values. */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkClientWorkflows } from "./check-workflows.ts";
 import { hasReview, reviewedDocument, reviewTypState } from "./copy-typst.ts";
+import { importFenceProblems } from "./import-fence.ts";
 import { isObject } from "./json.ts";
+import { DEFAULT_PRODUCTS_FOLDER, ILLUSTRATA_KEYS, layoutProblems, repoLayout, unknownIllustrataKeys } from "./layout.ts";
 import { EXACT_VERSION, KIT_NAME, KIT_VERSION } from "./package.ts";
 import { typstProgram, typstVersion } from "./print.ts";
 import { checkProduct, loadProduct, productDirFor } from "./release.ts";
@@ -89,17 +91,34 @@ function rootFileChecks(repoRoot: string): CheckResult[] {
 
 /** Checks the products, and returns the Typst versions they declare. */
 async function productChecks(repoRoot: string, template: boolean): Promise<{ results: CheckResult[]; engines: Set<string> }> {
-  const results = misnamedProducts(repoRoot).map((name) => missing(`products/${name} has a product.ts, but "${name}" is not a product key (lower-case words joined by single hyphens), so every command skips it`));
   const engines = new Set<string>();
+  const settings = layoutProblems(repoRoot);
+  if (settings.length) return { results: settings.map(missing), engines };
+  const layout = repoLayout(repoRoot);
+  const folder = layout.productsFolder;
+  const results = misnamedProducts(repoRoot).map((name) => missing(`${folder}/${name} has a product.ts, but "${name}" is not a product key (lower-case words joined by single hyphens), so every command skips it`));
+  for (const key of unknownIllustrataKeys(repoRoot)) results.push(info(`package.json's illustrata block has "${key}", which this kit does not read (it reads ${ILLUSTRATA_KEYS.join(", ")}); a typo?`));
+  if (folder !== DEFAULT_PRODUCTS_FOLDER) {
+    results.push(info(`Products are in ${folder}/ (package.json's illustrata.productsFolder)`));
+    const dir = join(repoRoot, DEFAULT_PRODUCTS_FOLDER);
+    const left = existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(dir, e.name, "product.ts"))).map((e) => e.name).sort() : [];
+    if (left.length) results.push(info(`${DEFAULT_PRODUCTS_FOLDER}/ still has ${left.map((k) => `${k}/product.ts`).join(", ")}, which no command reads: the products are in ${folder}/`));
+  }
+  if (layout.importFence) {
+    results.push(info(`The import fence is on: a product imports only from its own folder${layout.contractsFolder ? `, ${layout.contractsFolder}/` : ""}, the kit, Node's built-in modules and listed packages installed in node_modules${layout.contractsFolder ? `; ${layout.contractsFolder}/ imports only itself` : ""}`));
+    if (layout.contractsFolder !== null && !existsSync(join(repoRoot, layout.contractsFolder))) results.push(info(`There is no ${layout.contractsFolder}/ folder yet (package.json's illustrata.contractsFolder)`));
+  } else if (layout.contractsFolder !== null) {
+    results.push(info(`illustrata.contractsFolder is ${layout.contractsFolder}, but the import fence is off, so nothing is checked; set "importFence": true`));
+  }
   const products = listProducts(repoRoot);
-  if (products.length === 0) return { results: [...results, missing("There are no products: no products/<key>/product.ts")], engines };
+  if (products.length === 0) return { results: [...results, missing(`There are no products: no ${folder}/<key>/product.ts`)], engines };
   let keys: { productKey: string; clientKey: string }[];
   try {
     keys = await clientKeys(repoRoot);
   } catch (error) {
     return { results: [...results, missing(`A product does not load: ${messageOf(error)}`)], engines };
   }
-  const guard = templateGuardProblems(keys);
+  const guard = templateGuardProblems(keys, folder);
   if (guard.length && !template) results.push(...guard.map(missing));
   else results.push(template ? info(`Template repository: the client key "${TEMPLATE_CLIENT_KEY}" is allowed`) : ok("No product has the template's client key"));
   const distinct = [...new Set(keys.map((k) => k.clientKey))].sort();
@@ -107,19 +126,23 @@ async function productChecks(repoRoot: string, template: boolean): Promise<{ res
   else results.push(missing(`The products have different client keys (${distinct.join(", ")}); a repository belongs to one client`));
   for (const key of products) {
     const product = await loadProduct(repoRoot, key);
-    for (const problem of checkProduct(product)) results.push(missing(`products/${key}/product.ts: ${problem}`));
+    for (const problem of checkProduct(product)) results.push(missing(`${folder}/${key}/product.ts: ${problem}`));
+    if (layout.importFence) {
+      const fence = await importFenceProblems(repoRoot, key);
+      results.push(...(fence.length ? fence.map((p) => missing(`${p} (the import fence)`)) : [ok(`${folder}/${key} imports only from inside the import fence`)]));
+    }
     for (const doc of Object.values(product.documents)) engines.add(doc.engineVersion);
     if (!hasReview(repoRoot, key)) continue;
     const suite = join(productDirFor(repoRoot, key), "tests", "design.test.ts");
     const runs = existsSync(suite) && /^\s*await designCaseSuite\(/m.test(readFileSync(suite, "utf8"));
-    results.push(runs ? ok(`products/${key} runs the design suite`) : missing(`products/${key} has review.ts, so its tests/design.test.ts must call await designCaseSuite(...) (the kit's docs/WORKBENCH.md)`));
+    results.push(runs ? ok(`${folder}/${key} runs the design suite`) : missing(`${folder}/${key} has review.ts, so its tests/design.test.ts must call await designCaseSuite(...) (the kit's docs/WORKBENCH.md)`));
     try {
       const doc = await reviewedDocument(repoRoot, key);
       const state = reviewTypState(doc.dir);
-      const file = `products/${key}/documents/${doc.name}/lib/review.typ`;
+      const file = `${folder}/${key}/documents/${doc.name}/lib/review.typ`;
       results.push(state === "current" ? ok(`${file} is the kit's`) : missing(`${file} is ${state === "missing" ? "missing" : "not the installed kit's"}; run npx --no-install illustrations copy-typst ${key}`));
     } catch (error) {
-      results.push(missing(`products/${key}: ${messageOf(error)}`));
+      results.push(missing(`${folder}/${key}: ${messageOf(error)}`));
     }
   }
   return { results, engines };

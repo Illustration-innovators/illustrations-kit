@@ -110,6 +110,148 @@ export default illustrationsTestConfig();
 `illustrationsTestConfig` takes the repository's own vitest settings as an
 argument and merges them in.
 
+### A repository that also holds screens
+
+A client whose screens (built with `@illustrata/client-sdk`) and PDF products
+share one repository keeps its PDF products in `pdf/<key>/` instead of
+`products/<key>/`, next to `ui/` (the screens) and `contracts/` (plain data
+and types both sides agree on). Three optional settings in `package.json`'s
+`illustrata` block say so:
+
+```json
+"illustrata": {
+  "sourceRepository": "<owner>/acme",
+  "productsFolder": "pdf",
+  "contractsFolder": "contracts",
+  "importFence": true
+}
+```
+
+| Setting | Default | What |
+|---|---|---|
+| `productsFolder` | `"products"` | The folder at the root that holds the products: one lower-case folder name (letters, digits, `.`, `_`, `-`; not a path), and not `ui`, `contracts`, `node_modules` or `dist`. Every command, test helper, `doctor` and `illustrationsTestConfig` read it |
+| `contractsFolder` | none | A lower-case folder at the root that a product may import from while the fence is on. Not the products folder, `products`, `ui`, `node_modules` or `dist`, and never a folder with a `calculator.manifest.json` or a `product.ts` anywhere in it |
+| `importFence` | `false` | The import fence, below. `doctor` and `build-release` check it |
+
+With the fence on, every TypeScript or JavaScript file in a product's folder
+(`product.ts`, `logic.ts`, `review.ts`, `response.ts`, tests, tools) imports
+only from:
+
+- the product's own folder;
+- the contracts folder;
+- the kit;
+- Node's built-in modules;
+- packages `package.json` lists that resolve from the file (installed in
+  `node_modules`); a listed package that does not resolve is refused. A
+  listed package that resolves to a folder of the repository (a workspace
+  package, a link) counts as that folder, so it is refused unless the folder
+  is allowed.
+
+`react`, `react-dom` and `@illustrata/client-sdk` (and their subpaths), the
+screens' packages, are always refused in a product's files, listed or not.
+
+The contracts folder's files import only each other: no packages, not even
+the kit's types, and no Node built-ins.
+
+Each import is checked twice. esbuild resolves every import of every file in
+the product's folder and the contracts folder, following links, re-exports
+(`export * as`) and chains through `contracts/` to the files they really
+reach. TypeScript's parser lists every import as written, including type-only
+ones (`import type`, `typeof import(...)`, `import x = require(...)`,
+`/// <reference>`). A path alias, an absolute path or `file:` URL, an
+`import()` or `require()` of anything but literal text, and
+`import.meta.glob` are refused. The build also refuses any file esbuild
+bundled into `logic.mjs` from outside the allowed folders. The fence does
+not try to catch `createRequire(...)`, `require` under another name, paths
+given to `vi.mock` and the like, or files read with `fs`: it is a guard
+against mistakes, not a boundary.
+
+A new combined repository sets all three settings. Do not rename `products/`
+in an existing repository: esbuild writes each bundled file's path into
+`logic.mjs`, so the folder's name is part of every release ID, and every
+product would need verifying again for nothing. Turning the fence on changes
+no release ID.
+
+The root `tsconfig.json` stays the PDF side's (include `pdf` and `contracts`
+instead of `products`); the screens keep their own under `ui/`. In a root
+`vitest.config.ts` with a project per side, the PDF project is
+`illustrationsTestConfig({ test: { name: "pdf" } })`, run from the root (or
+pass `{ root }` as a second argument).
+
+The scripts, by convention: `pdf:typecheck` and `pdf:test` for the PDF side,
+`ui:ci` for the screens, and root `npm test` and `npm run check` run both
+sides locally. `doctor` still needs a `typecheck` and a `test` script. The
+PDF workflows pass `typecheck-command: npm run pdf:typecheck` and
+`test-command: npm run pdf:test` to the kit's workflows, so their runners
+(which have Typst) run only the PDF side. The UI workflows pass
+`ci-command: npm run ui:ci` to the UI toolkit's (`ci-command` needs
+`@illustrata/client-sdk` 0.5.0 or later), so its runners (no Typst) run
+only the screens. The PDF callers, `.github/workflows/pdf-ci.yml` and
+`.github/workflows/pdf-release.yml`:
+
+```yaml
+name: PDF CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: pdf-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v<version>
+    permissions:
+      contents: read
+    with:
+      typecheck-command: npm run pdf:typecheck
+      test-command: npm run pdf:test
+```
+
+```yaml
+name: PDF Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  release:
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v<version>
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: ${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}
+      aws-region: ${{ vars.DEFINITION_AWS_REGION }}
+      bucket: ${{ vars.DEFINITION_BUCKET }}
+      typecheck-command: npm run pdf:typecheck
+      test-command: npm run pdf:test
+```
+
+The PDF CI caller's concurrency group is `pdf-ci-${{ github.ref }}` (the
+kit also accepts `ci-${{ github.ref }}`, or none). The UI CI caller in the
+same repository must not use the same group, or each run cancels the other:
+keep the two groups different (the UI toolkit's template uses
+`ci-${{ github.ref }}`).
+
+The commands are literal text (no `${{ }}`), run with `bash -c` in the job
+that holds no credentials; empty or spaces mean the default. They never reach
+the publish job. The UI toolkit's own callers sit beside these: see
+`docs/PUBLISHING.md`, "Checks on the workflows", for what `check-workflows`
+accepts from them.
+
 ### `.github/workflows/ci.yml`
 
 ```yaml
@@ -163,7 +305,10 @@ jobs:
 Both exactly as shown, at the installed kit's version:
 `npx --no-install illustrations sync` sets the tags, and
 `npx --no-install illustrations check-workflows` refuses anything else
-(`docs/PUBLISHING.md`, "Checks on the workflows").
+(`docs/PUBLISHING.md`, "Checks on the workflows"). Each job may add the
+optional inputs `typecheck-command` and `test-command` (defaults
+`npm run typecheck` and `npm test`) under `with`, as literal text; a
+repository that also holds screens does (above).
 
 ### Check it
 

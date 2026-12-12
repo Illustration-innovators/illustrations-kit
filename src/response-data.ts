@@ -57,6 +57,7 @@
 import { loadResponseExports, prototypeProblem as tableProtoProblem } from "./output-names.ts";
 import type { AnyProductDefinition } from "./types.ts";
 import { isObject } from "./json.ts";
+import { DEFAULT_PRODUCTS_FOLDER } from "./layout.ts";
 
 /** A returned name: a letter, then letters, digits or underscores, 64 at most. */
 export const RESPONSE_DATA_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -189,8 +190,10 @@ export function responseDataFor(
   product: AnyProductDefinition,
   raw: unknown,
   models: readonly { name: string; model: unknown }[],
+  /** The products folder, for messages (src/layout.ts). */
+  productsFolder = DEFAULT_PRODUCTS_FOLDER,
 ): { table: ResponseDataTable; problems: string[] } {
-  const where = `products/${product.productKey}/response.ts: responseData`;
+  const where = `${productsFolder}/${product.productKey}/response.ts: responseData`;
   if (!isObject(raw)) return { table: {}, problems: [`${where} must be an object of names to paths`] };
   const proto = prototypeProblem(where, raw);
   if (proto !== null) return { table: {}, problems: [proto] };

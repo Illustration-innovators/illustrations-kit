@@ -12,7 +12,8 @@ build prints financial figures. Read this file before changing anything.
 | `src/release.ts`, `src/bundle.ts`, `src/runs.ts`, `src/output-names.ts`, `src/response-data.ts`, `src/review.ts` | What a release holds, and its checks | The portal validates the same format strictly |
 | `src/placeholders.ts`, conditions, `caseFor`, `fillRevealedSamples` | Design mode's algorithm | The portal has the same one; both run the shared vectors |
 | `src/publish.ts`, `src/source.ts`, `.github/workflows/publish-release.yml` | Publishing | Security |
-| `src/check-workflows.ts`, `src/doctor.ts`, `src/sync.ts` | What client CI enforces | Can stop every client's CI |
+| `src/check-workflows.ts`, `src/doctor.ts`, `src/sync.ts`, `src/import-fence.ts` | What client CI enforces | Can stop every client's CI |
+| `src/layout.ts` | Where products are (`illustrata.productsFolder`) and the import fence's settings | The folder's name is in `logic.mjs`, so in every release ID |
 | `src/testing.ts`, `src/design-suite.ts`, `src/vitest.ts`, `src/types.ts` | What client repositories import | Removing or narrowing anything is breaking |
 | `typst/review.typ` | Copied into every reviewed document, so part of those releases | Changes release IDs when clients copy it |
 | `docs/AGENTS_SHARED.md` | Copied into every client's `AGENTS.md` | Changes what every client's agents are told |
@@ -79,7 +80,26 @@ through npx here. `tests/cli.test.ts` checks.
 
 Nothing may find the client's repository from the kit's own location.
 Functions take `repoRoot`; only `src/package.ts` looks at where the kit is,
-and only for the kit's own files. `products/<key>/` is the fixed layout.
+and only for the kit's own files. Products are in `products/<key>/`, or in
+the one folder `package.json`'s `illustrata.productsFolder` names
+(`src/layout.ts`); never write `"products"` into a path, use
+`productDirFor`, `productsFolderOf` or `productPath`. A new setting is off
+by default, so a repository that does not set it builds the same release
+IDs and passes the same checks.
+
+### The UI toolkit
+
+A client's screens (`@illustrata/client-sdk`) may share the repository.
+`check-workflows` accepts that toolkit's two documented reusable workflows
+(`UI_WORKFLOWS`) at its installed version's tag. Of their inputs it reads
+only that a publish call gets no `DEFINITION_*` variable, so neither toolkit
+needs a release when the other's inputs change. Accept no other of its
+workflows without reading what it runs.
+
+The kit's own callers may pass `typecheck-command` and `test-command`
+(`COMMAND_INPUTS`). Only the uncredentialed jobs read them, through `env`,
+never written into a script; the publish job of `publish-release.yml` must
+never see them.
 
 ### No product or client code
 

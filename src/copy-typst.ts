@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { REVIEW_TYP } from "./package.ts";
 import { documentOf } from "./print.ts";
+import { productPath } from "./layout.ts";
 import { loadProduct, productDirFor } from "./release.ts";
 import { loadReviewExport, REVIEW_FILE } from "./review.ts";
 
@@ -33,7 +34,7 @@ export const hasReview = (repoRoot: string, productKey: string) => existsSync(jo
 export async function copyReviewTyp(repoRoot: string, productKey: string, document?: string): Promise<string> {
   const doc = await reviewedDocument(repoRoot, productKey, document);
   const state = reviewTypState(doc.dir);
-  const where = `products/${productKey}/documents/${doc.name}/lib/review.typ`;
+  const where = `${productPath(repoRoot, productKey)}/documents/${doc.name}/lib/review.typ`;
   if (state === "current") return `${where} is already the kit's`;
   const path = join(doc.dir, "lib", "review.typ");
   mkdirSync(dirname(path), { recursive: true });

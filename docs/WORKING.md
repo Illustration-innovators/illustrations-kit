@@ -5,8 +5,10 @@ client's illustrations repository. The examples use two made-up products:
 `fixed-annuity` (one Coherent call, runtime contract 1) and `index-annuity`
 (several, runtime contract 2); use your product's key instead. Paths such
 as `documents/...` or `fixtures/...` are inside `products/<key>/`, and "the
-product's `docs/PAGES.md`" is `products/<key>/docs/PAGES.md`. `docs/...`
-alone is the kit's, this folder
+product's `docs/PAGES.md`" is `products/<key>/docs/PAGES.md`. In a
+repository that also holds screens, `products/` is the folder
+`package.json`'s `illustrata.productsFolder` names, usually `pdf/`
+(`docs/CLIENT_REPO_SETUP.md`). `docs/...` alone is the kit's, this folder
 (`node_modules/@illustrata/illustrations-kit/docs/`).
 
 `npx --no-install illustrations` finds the repository from the folder you

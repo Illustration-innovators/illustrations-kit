@@ -23,6 +23,10 @@
 # docs/PUBLISHING.md has the settings this needs and what to do when a run
 # fails.
 #
+# Optional inputs, for the test job only: typecheck-command and
+# test-command (defaults npm run typecheck and npm test), as in
+# client-ci.yml.
+#
 # Off until the caller's repository variable DEFINITION_PUBLISH_ENABLED is
 # "true". The test job runs the set-up checks, the type check, the tests and
 # a whole build, design mode printed, with their dependencies' code, and has
@@ -55,6 +59,16 @@ on:
         description: The staging definitions bucket (DEFINITION_BUCKET).
         type: string
         required: true
+      # Only the test job reads these two. The publish job, which can hold
+      # AWS credentials, never does: it runs only its allowlisted lines.
+      typecheck-command:
+        description: The repository's type check. A repository that also holds screens passes its PDF side's, for example npm run pdf:typecheck. Empty or spaces mean the default.
+        type: string
+        default: npm run typecheck
+      test-command:
+        description: The repository's tests. A repository that also holds screens passes its PDF side's, for example npm run pdf:test. Empty or spaces mean the default.
+        type: string
+        default: npm test
 
 permissions: {}
 
@@ -85,8 +99,22 @@ jobs:
       # Includes the workflow rules.
       - name: Set-up
         run: npx --no-install illustrations doctor
-      - run: npm run typecheck
-      - run: npm test
+      - name: Type check (typecheck-command)
+        env:
+          TYPECHECK_COMMAND: ${{ inputs.typecheck-command }}
+        run: |
+          command="$TYPECHECK_COMMAND"
+          if [ -z "${command//[[:space:]]/}" ]; then command="npm run typecheck"; fi
+          echo "> $command"
+          bash -eo pipefail -c "$command"
+      - name: Tests (test-command)
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          command="$TEST_COMMAND"
+          if [ -z "${command//[[:space:]]/}" ]; then command="npm test"; fi
+          echo "> $command"
+          bash -eo pipefail -c "$command"
       # Prints design mode for every saved case, which the publish job, with
       # no Typst, cannot.
       - name: Build the releases, design mode printed
