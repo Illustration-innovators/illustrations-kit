@@ -22,7 +22,10 @@
      triggers without filters, permissions, switch, inputs, the one job and
      its name. Only the workflow's own name is free, and the optional
      typecheck-command and test-command inputs (COMMAND_INPUTS), literal
-     text the uncredentialed job runs;
+     text the uncredentialed job runs. Each caller has two shapes: on main
+     only, and, for release channels (src/channels.ts), on main and
+     preview/** too; a publish caller of the second shape also passes
+     preview-role-arn, exactly ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }};
    - calls both at the installed kit's tag, v<version>;
    - may also call the UI toolkit's (@illustrata/client-sdk) two documented
      reusable workflows, client-ci.yml and publish-release.yml (UI_WORKFLOWS),
@@ -33,7 +36,8 @@
      be given a DEFINITION_* variable (the PDF side's role, region, bucket
      or switch). The rest checked: the call's ref, its job's keys, its
      permissions (no secrets, no id-token on the CI call), and a publish
-     call's file runs only on a push to main and, optionally, by hand;
+     call's file runs only on a push to main (or to main and preview/**)
+     and, optionally, by hand;
    - calls no other reusable workflow;
    - has no other job that can hold cloud credentials (id-token: write,
      configure-aws-credentials or role-to-assume).
@@ -74,6 +78,7 @@ import { readPackageJson } from "./root.ts";
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, visit, type Document, type Node, type Pair, type YAMLMap } from "yaml";
 import { isObject } from "./json.ts";
 import { CLIENT_CI_WORKFLOW, EXACT_VERSION, PUBLISH_WORKFLOW, workflowRef } from "./package.ts";
+import { MAIN_BRANCH, PREVIEW_BRANCH_FILTER, PREVIEW_ROLE_VARIABLE } from "./channels.ts";
 
 export interface WorkflowProblem {
   file: string;
@@ -253,16 +258,16 @@ interface CallerForm {
   /** The calling job's name: for CI, part of the name of the check a
    *  ruleset requires. */
   job: string;
+  /** The triggers (on) it may have, each with the inputs the job must then
+   *  pass, exactly; COMMAND_INPUTS may be added. */
+  shapes: readonly { on: unknown; inputs: Record<string, string> }[];
   /** The file's other top-level values, exactly. */
   top: Record<string, unknown>;
-  /** Top-level values it may leave out. */
   /** Top-level values it may leave out, each with the values it may
    *  have. */
   optional: Record<string, readonly unknown[]>;
   /** The job's values besides uses and with, exactly. */
   body: Record<string, unknown>;
-  /** The inputs the job must pass, exactly; COMMAND_INPUTS may be added. */
-  inputs: Record<string, string>;
 }
 
 /** The inputs a caller of the kit's workflows may add: the commands the
@@ -270,13 +275,28 @@ interface CallerForm {
  *  never an expression: the called workflow runs it with bash -c. */
 export const COMMAND_INPUTS: readonly string[] = ["typecheck-command", "test-command"];
 
+/** The push branches of a caller on main only, and of one that also runs
+ *  on the release channels' preview branches (src/channels.ts). */
+const MAIN_ONLY = [MAIN_BRANCH];
+const WITH_PREVIEW = [MAIN_BRANCH, PREVIEW_BRANCH_FILTER];
+
+/** The publish caller's inputs, and the one a caller on preview branches adds. */
+const PUBLISH_INPUTS = { "role-arn": "${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "aws-region": "${{ vars.DEFINITION_AWS_REGION }}", bucket: "${{ vars.DEFINITION_BUCKET }}" };
+export const PREVIEW_ROLE_INPUT = "preview-role-arn";
+const PREVIEW_PUBLISH_INPUTS = { ...PUBLISH_INPUTS, [PREVIEW_ROLE_INPUT]: `\${{ vars.${PREVIEW_ROLE_VARIABLE} }}` };
+
 const CALLERS: readonly CallerForm[] = [
   {
     workflow: CLIENT_CI_WORKFLOW,
     job: "ci",
     // No filters: a pull request the check skips would merge unchecked, or
-    // wait for a required check that never runs.
-    top: { on: { pull_request: null, push: { branches: ["main"] } }, permissions: {} },
+    // wait for a required check that never runs. A repository with release
+    // channels also checks every push to a preview branch.
+    shapes: [
+      { on: { pull_request: null, push: { branches: MAIN_ONLY } }, inputs: {} },
+      { on: { pull_request: null, push: { branches: WITH_PREVIEW } }, inputs: {} },
+    ],
+    top: { permissions: {} },
     // ci- is the original group; pdf- is for a repository whose screens'
     // CI caller has ci- (the two would cancel each other).
     optional: {
@@ -286,20 +306,25 @@ const CALLERS: readonly CallerForm[] = [
       ],
     },
     body: { permissions: { contents: "read" } },
-    inputs: {},
   },
   {
     workflow: PUBLISH_WORKFLOW,
     job: "release",
-    // No path filter, which could leave main's head unpublished, and no
-    // concurrency, which the called workflow has.
-    top: { on: { push: { branches: ["main"] }, workflow_dispatch: null }, permissions: {} },
+    // No path filter, which could leave a branch's head unpublished, and no
+    // concurrency, which the called workflow has. The called workflow picks
+    // the environment and the role from the branch the run is on; a caller
+    // that runs on preview branches passes the preview role too.
+    shapes: [
+      { on: { push: { branches: MAIN_ONLY }, workflow_dispatch: null }, inputs: PUBLISH_INPUTS },
+      { on: { push: { branches: WITH_PREVIEW }, workflow_dispatch: null }, inputs: PREVIEW_PUBLISH_INPUTS },
+      { on: { push: { branches: WITH_PREVIEW } }, inputs: PREVIEW_PUBLISH_INPUTS },
+    ],
+    top: { permissions: {} },
     optional: {},
     body: {
       if: "vars.DEFINITION_PUBLISH_ENABLED == 'true'",
       permissions: { contents: "read", "id-token": "write" },
     },
-    inputs: { "role-arn": "${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "aws-region": "${{ vars.DEFINITION_AWS_REGION }}", bucket: "${{ vars.DEFINITION_BUCKET }}" },
   },
 ];
 
@@ -336,10 +361,22 @@ function callerProblems(doc: Document, root: YAMLMap, jobName: string, job: YAML
       if (!values.some((v) => sortedText(valueOf(pair)) === sortedText(v))) out.push({ at: pair.key as Node, message: `${where} must have ${key} exactly ${values.map((v) => JSON.stringify(v)).join(" or ")}, or none` });
     }
   };
-  compare(root, `a workflow that calls ${name}`, form.top, form.optional, ["name", "jobs"]);
+  compare(root, `a workflow that calls ${name}`, form.top, form.optional, ["name", "jobs", "on"]);
+  // The triggers decide which inputs the job must pass. Triggers that fit
+  // no shape are reported, and the inputs read against the shape the job's
+  // own inputs point to (with or without preview-role-arn).
+  const onPair = root.items.find((p) => keyOf(p) === "on");
+  const on: unknown = onPair ? ((onPair.value as Node | null)?.toJS(doc) ?? null) : undefined;
+  let shape = form.shapes.find((s) => sortedText(s.on) === sortedText(on));
+  if (!shape) {
+    out.push({ at: (onPair?.key as Node | undefined) ?? uses, message: `a workflow that calls ${name} must have on exactly ${form.shapes.map((s) => JSON.stringify(s.on)).join(" or ")}` });
+    const withNode = get(job, "with");
+    const preview = withNode !== undefined && isMap(withNode) && get(withNode, PREVIEW_ROLE_INPUT) !== undefined;
+    shape = form.shapes.find((s) => Object.hasOwn(s.inputs, PREVIEW_ROLE_INPUT) === preview) ?? form.shapes[0]!;
+  }
   // "secrets" has its own message.
   compare(job, `the job that calls ${name}`, form.body, {}, ["uses", "secrets", "with"]);
-  out.push(...inputProblems(doc, job, `the job that calls ${name}`, form.inputs, uses));
+  out.push(...inputProblems(doc, job, `the job that calls ${name}`, shape.inputs, uses));
   const jobs = (get(root, "jobs") as YAMLMap).items.map(keyOf);
   if (jobs.length !== 1 || jobName !== form.job) out.push({ at: uses, message: `a workflow that calls ${name} must have one job, named ${form.job} (it has ${jobs.join(", ")}); put other jobs in a workflow of their own` });
   return out;
@@ -360,7 +397,14 @@ function inputProblems(doc: Document, job: YAMLMap, where: string, exact: Record
     const key = keyOf(p)!;
     const value = p.value as Node | null;
     if (Object.hasOwn(exact, key)) {
-      if ((value?.toJS(doc) ?? null) !== exact[key]) wrong = true;
+      const given = value?.toJS(doc) ?? null;
+      if (given !== exact[key]) wrong = true;
+      // The mirror of the UI publish call's guard: the kit's publish job is
+      // never handed the screens' publishing settings (ILLUSTRATA_*).
+      const variable = typeof given === "string" ? UI_INPUT_VARIABLE.exec(given)?.[1] : undefined;
+      if (variable !== undefined && /^ILLUSTRATA_/i.test(variable)) out.push({ at: p.key as Node, message: `${where} has ${key} from vars.${variable}, one of the screens' publishing settings (ILLUSTRATA_*); the kit publishes with its own (DEFINITION_*)` });
+    } else if (key === PREVIEW_ROLE_INPUT) {
+      out.push({ at: p.key as Node, message: `${where} may pass ${PREVIEW_ROLE_INPUT} only when its file also runs on a push to ${PREVIEW_BRANCH_FILTER} (on: push: branches: - main - ${PREVIEW_BRANCH_FILTER})` });
     } else if (COMMAND_INPUTS.includes(key)) {
       const text = scalarText(value);
       if (text === null) out.push({ at: p.key as Node, message: `${where}: ${key} must be text, the command to run` });
@@ -423,16 +467,17 @@ function uiCallerProblems(doc: Document, jobName: string, job: YAMLMap, ref: str
 const UI_INPUT_VARIABLE = /^\$\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/;
 
 /** The triggers a file with a UI toolkit publish call may have, as the
- *  kit's own publish caller: a push to main, and optionally a manual run
- *  (whose branch the environment's rule limits to main). */
-const UI_PUBLISH_TRIGGERS = { push: { branches: ["main"] } };
+ *  kit's own publish caller: a push to main, or to main and the release
+ *  channels' preview branches, and optionally a manual run (whose branch
+ *  the environments' rules limit). */
+const UI_PUBLISH_TRIGGERS = [{ push: { branches: MAIN_ONLY } }, { push: { branches: WITH_PREVIEW } }];
 
 function uiPublishTriggerProblems(doc: Document, root: YAMLMap, uses: Node): { at: Node; message: string }[] {
   const on = get(root, "on");
   const found: unknown = on?.toJS(doc) ?? null;
   const rest = isObject(found) ? Object.fromEntries(Object.entries(found).filter(([k, v]) => !(k === "workflow_dispatch" && v === null))) : found;
-  if (sortedText(rest) === sortedText(UI_PUBLISH_TRIGGERS)) return [];
-  return [{ at: on ?? uses, message: "a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), and may add workflow_dispatch; nothing else" }];
+  if (UI_PUBLISH_TRIGGERS.some((t) => sortedText(rest) === sortedText(t))) return [];
+  return [{ at: on ?? uses, message: `a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and ${PREVIEW_BRANCH_FILTER} (branches: - main - ${PREVIEW_BRANCH_FILTER}), and may add workflow_dispatch; nothing else` }];
 }
 
 /* ---------- the check ---------- */
@@ -677,6 +722,22 @@ export function checkClientWorkflows(repoRoot: string, rules: WorkflowRules = cl
     if (calls !== 1) problems.push({ file: folder, line: 0, message: `${calls === 0 ? "no job calls" : `${calls} jobs call`} the kit's ${name}; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)` });
   }
   return problems;
+}
+
+/** True when the job that calls the kit's publish-release.yml is in a file
+ *  that runs on pushes to preview branches (release channels), so the
+ *  repository needs the preview environment and role variable. */
+export function publishCallerPreview(repoRoot: string): boolean {
+  const dir = join(repoRoot, ".github", "workflows");
+  const names = existsSync(dir) ? readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)) : [];
+  return names.some((name) => {
+    const source = readFileSync(join(dir, name), "utf8");
+    if (!jobCalls(source).some((target) => target.startsWith(`${PUBLISH_WORKFLOW}@`))) return false;
+    const docs = parseAllDocuments(source);
+    const root = Array.isArray(docs) ? docs[0]?.toJS() : null;
+    const branches: unknown = isObject(root) && isObject(root.on) && isObject(root.on.push) ? root.on.push.branches : undefined;
+    return Array.isArray(branches) && branches.includes(PREVIEW_BRANCH_FILTER);
+  });
 }
 
 /** The reusable workflows a file's jobs call; none for a file that does not

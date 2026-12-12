@@ -21,6 +21,12 @@
 # Each is run with bash -c from an environment variable, never written into
 # the script; empty or spaces mean the default.
 #
+# A repository with release channels also runs it on pushes to preview/**
+# (on: push: branches: - main - preview/**). The build there uses the
+# branch's channel names (<clientKey>--<channel>--<productKey>), read from
+# GITHUB_REF by the kit, and refuses a channel the kit does not know; on a
+# pull request it builds plain names.
+#
 # It checks the set-up (doctor: client keys, workflows, AGENTS.md, root
 # files, design suites, Typst), types and tests, then builds every release
 # and checks it as the publisher would. No AWS access and no secrets. Typst

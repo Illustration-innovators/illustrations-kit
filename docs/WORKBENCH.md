@@ -128,4 +128,6 @@ to a release of the definition, or the portal product's slug equals the
 product key (the part of the definition key after `--`, so
 `acme--fixed-annuity` for a portal product whose slug is `fixed-annuity`).
 Choose product keys that match the portal's slugs, or pin the product
-before its first review.
+before its first review. A release channel's releases
+(`acme--next--fixed-annuity`, `docs/PUBLISHING.md`, "Channels") are
+listed only for a product pinned to one of them.

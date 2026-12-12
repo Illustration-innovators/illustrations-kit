@@ -1,5 +1,54 @@
 # @illustrata/illustrations-kit
 
+## 0.6.0
+
+### Minor Changes
+
+- Release channels. A repository may publish unfinished work to staging from a
+  preview branch, `preview/<channel>` (the kit knows `next`), under
+  `<clientKey>--<channel>--<productKey>`; `main` publishes exactly as before,
+  with the same release IDs.
+
+  - `publish-release.yml` takes an optional `preview-role-arn` input. On
+    `main` its `publish` job runs as before (environment `staging-candidates`,
+    `role-arn`); on `preview/<channel>` a second job, `publish-preview`, runs
+    in environment `staging-preview-pdfs` with `preview-role-arn`, each fixed
+    in the file. Both publish only from their branch's head. The test job
+    first checks the target: any other ref, a channel the kit does not
+    know, a missing preview role or one equal to `role-arn` stop the run.
+  - `check-workflows` accepts the callers on `main` and `preview/**`
+    (`docs/CLIENT_REPO_SETUP.md`, "Release channels"); the main-only callers
+    stay valid. It accepts the UI toolkit's publish caller on `main` and
+    `preview/**` too, and refuses an `ILLUSTRATA_*` variable as an input of
+    the kit's publish caller.
+  - `build-release`, `publish` and `doctor` take `--channel <name>` locally
+    and print the names they use; in GitHub Actions the channel comes from
+    `GITHUB_REF`, and `--channel` is refused. `doctor --online` checks the
+    preview environment and variable when the release workflow runs on
+    `preview/**`: the preview environment limited to `preview/next` (or,
+    with a note, `preview/*`), and a ruleset on `preview/next`.
+  - The build, `verify-release` and the publisher accept a `definitionKey` of
+    `<clientKey>--<channel>--<productKey>` for a known channel; `contract.json`
+    holds it, so a channel's release ID differs from `main`'s. No new
+    `release.json` field.
+
+  Portal: staging must accept three-part definition keys, and production
+  refuse them, before a repository publishes from a preview branch.
+
+  Upgrading: run `npx --no-install illustrations upgrade <version>` (it
+  syncs); the shared section of `AGENTS.md` changed, so `sync --strict` and
+  `doctor` fail until it is synced. Small behaviour changes for existing
+  repositories, which otherwise need no change:
+
+  - In GitHub Actions, `build-release`, `publish` and `doctor` need
+    `GITHUB_REF` (GitHub always sets it).
+  - CI on a push to a `preview/<name>` branch whose channel the kit does not
+    know fails.
+  - A manual run of a main-only release workflow started from a preview
+    branch now runs the test job, whose release target step fails (no
+    `preview-role-arn`); before, nothing ran. Nothing is published either
+    way.
+
 ## 0.5.0
 
 ### Minor Changes

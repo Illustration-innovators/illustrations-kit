@@ -429,8 +429,8 @@ Two-space indent, a trailing newline, and the keys in exactly this order
 |---|---|
 | `schemaVersion` | `1` for runtime contract 1, `2` for runtime contract 2 |
 | `kind` | `"product-definition"` |
-| `definitionKey` | `<clientKey>--<productKey>` |
-| `clientKey`, `productKey` | as above |
+| `definitionKey` | `<clientKey>--<productKey>`; for a build of a release channel, `<clientKey>--<channel>--<productKey>`, with a channel the kit knows (`next`; `docs/PUBLISHING.md`, "Channels"). The build, the folder check and the publisher refuse any other form. `contract.json` repeats it, so it is part of the release ID |
+| `clientKey`, `productKey` | as above, plain in a channel's build too |
 | `contractVersion` | e.g. `"1.0"` |
 | `runtime` | `{ "contract": 1 }` or `{ "contract": 2 }`, equal to `schemaVersion` |
 | `services` | schemaVersion 2 only: for each service, `{ "label", "workbook": { "inputs": [...], "outputs": [...] } }`, then `"outputNames"` when `response.ts` renames something of that service |

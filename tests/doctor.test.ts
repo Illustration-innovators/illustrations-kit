@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { copyReviewTyp, reviewTypState } from "../src/copy-typst.ts";
+import { commandChannel } from "../src/channels.ts";
 import { doctorChecks, githubRepositoryOf, olderVersion, onlineChecks, PUBLISH_VARIABLES, type Run } from "../src/doctor.ts";
 import { CLIENT_CI_WORKFLOW, KIT_NAME, KIT_VERSION, PUBLISH_WORKFLOW } from "../src/package.ts";
 import { SHARED_END, SHARED_START, syncRepository } from "../src/sync.ts";
@@ -252,6 +253,89 @@ describe("doctor --online", () => {
     const refused = online({ [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables`]: new Error(SECRET), [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: new Error(SECRET) });
     expect(refused.filter((r) => r.status === "info")).toHaveLength(1);
     expect(JSON.stringify([without, refused])).not.toContain(SECRET);
+  });
+
+  describe("with release channels", () => {
+    const channelRoot = clientRepository();
+    edit(channelRoot, ".github/workflows/ci.yml", (t) => t.replace("      - main\n", "      - main\n      - preview/**\n"));
+    edit(channelRoot, ".github/workflows/release.yml", (t) =>
+      t.replace("      - main\n", "      - main\n      - preview/**\n").replace("      bucket: ${{ vars.DEFINITION_BUCKET }}\n", "      bucket: ${{ vars.DEFINITION_BUCKET }}\n      preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}\n"),
+    );
+    const preview = `gh api repos/${SOURCE_REPOSITORY}/environments/staging-preview-pdfs`;
+    const right = {
+      [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: [...PUBLISH_VARIABLES, "DEFINITION_PREVIEW_PUBLISH_ROLE_ARN"].join("\n"),
+      [`gh api --paginate repos/${SOURCE_REPOSITORY}/environments --jq`]: "npm\nstaging-candidates\nstaging-preview-pdfs\n",
+      [`${preview}/deployment-branch-policies`]: JSON.stringify({ branch_policies: [{ name: "preview/next", type: "branch" }] }),
+      [preview]: JSON.stringify({ deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } }),
+      [`gh api repos/${SOURCE_REPOSITORY}/rules/branches/preview%2Fnext`]: JSON.stringify([{ type: "pull_request" }]),
+    };
+    const channelOnline = (changes: Record<string, string | Error> = {}) => onlineChecks(channelRoot, github({ ...right, ...changes }));
+    const channelFailing = (changes: Record<string, string | Error> = {}) => channelOnline(changes).filter((r) => r.status === "missing").map((r) => r.message);
+
+    it("passes the offline checks", async () => {
+      expect(await missing(channelRoot)).toStrictEqual([]);
+    });
+
+    it("checks the preview environment, limited to the known channels' branches, the preview role variable and a ruleset on preview/next", () => {
+      expect(channelOnline().map((r) => r.status)).toStrictEqual(Array(12).fill("ok"));
+      expect(channelOnline().map((r) => r.message)).toContain("Environment staging-preview-pdfs is limited to preview/next");
+      expect(channelOnline().map((r) => r.message)).toContain("A ruleset applies to preview/next");
+      expect(channelFailing({ [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: PUBLISH_VARIABLES.join("\n") })).toStrictEqual([
+        "Variable DEFINITION_PREVIEW_PUBLISH_ROLE_ARN does not exist (Settings, Secrets and variables, Actions, Variables)",
+      ]);
+      expect(channelFailing({ [`gh api --paginate repos/${SOURCE_REPOSITORY}/environments --jq`]: "staging-candidates\n" })).toStrictEqual([
+        "Environment staging-preview-pdfs does not exist. Create it, limited to preview/next, before the preview publishing role exists: GitHub creates an unprotected one on first use",
+      ]);
+      const rule = "Environment staging-preview-pdfs must allow deployments from the branch preview/next, or the branch preview/* only (selected branches)";
+      const branches = (...names: string[]) => ({ [`${preview}/deployment-branch-policies`]: JSON.stringify({ branch_policies: names.map((name) => ({ name, type: name.startsWith("v") ? "tag" : "branch" })) }) });
+      for (const names of [["preview/*", "main"], ["preview/next", "preview/*"], ["preview/next", "preview/beta"], ["preview/beta"], ["*"], ["**"], ["preview/**"], ["main"], ["v*"], []]) {
+        expect(channelFailing(branches(...names)), names.join(", ")).toStrictEqual([expect.stringMatching(new RegExp(`^${rule.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}; it allows `))]);
+      }
+      expect(channelFailing({ [preview]: JSON.stringify({ deployment_branch_policy: null }) })).toStrictEqual([`${rule}; it has no branch list`]);
+      // Protected branches only: no list of its own.
+      expect(channelFailing({ [preview]: JSON.stringify({ deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } }) })).toStrictEqual([`${rule}; it has no branch list`]);
+    });
+
+    it("accepts preview/* too, with a note on what it allows", () => {
+      const results = channelOnline({ [`${preview}/deployment-branch-policies`]: JSON.stringify({ branch_policies: [{ name: "preview/*", type: "branch" }] }) });
+      expect(results.filter((r) => r.status === "missing")).toStrictEqual([]);
+      expect(results.map((r) => r.message)).toContain("Environment staging-preview-pdfs is limited to preview/*");
+      expect(results.filter((r) => r.status === "info").map((r) => r.message)).toStrictEqual([
+        expect.stringMatching(/^Environment staging-preview-pdfs allows preview\/\*: a sibling branch \(preview\/other\) could then publish .* restricts who can create preview\/\*\* branches$/),
+      ]);
+    });
+
+    it("finds no ruleset on preview/next, and notes when it cannot ask", () => {
+      const api = `gh api repos/${SOURCE_REPOSITORY}/rules/branches/preview%2Fnext`;
+      expect(channelFailing({ [api]: "[]" })).toStrictEqual([
+        "No ruleset applies to preview/next: anyone with write access can push to it, and so publish <clientKey>--next--* to staging. Add one with the same rules as main",
+      ]);
+      expect(channelOnline({ [api]: new Error("403") }).filter((r) => r.status !== "ok").map((r) => r.message)).toStrictEqual([
+        "Could not read the rules of preview/next from GitHub (it may need more access); not checked",
+      ]);
+    });
+
+    it("does not ask for the preview set-up when the release workflow runs on main only", () => {
+      expect(online().map((r) => r.message).join("\n")).not.toMatch(/preview/);
+    });
+
+    it("prints the definition keys of the channel it is given", async () => {
+      const keys = async (channel: Parameters<typeof commandChannel>[0], env: NodeJS.ProcessEnv) =>
+        (await doctorChecks(channelRoot, { channel: commandChannel(channel, env) })).filter((r) => /Definition keys/.test(r.message)).map((r) => r.message);
+      expect(await keys("next", { GITHUB_ACTIONS: "" })).toStrictEqual(["Channel: next, names <clientKey>--next--<productKey> (--channel next). Definition keys: sample-carrier--next--sample-document"]);
+      expect(await keys(undefined, { GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/main" })).toStrictEqual([
+        "Channel: none, plain names <clientKey>--<productKey> as main publishes (branch main). Definition keys: sample-carrier--sample-document",
+      ]);
+      expect((await doctorChecks(channelRoot)).some((r) => /Definition keys/.test(r.message))).toBe(false);
+    });
+
+    it("from the command line: --channel, and refuses an unknown one", () => {
+      const run = illustrations(channelRoot, ["doctor", "--channel", "next"]);
+      expect(run.stdout).toMatch(/Definition keys: sample-carrier--next--sample-document/);
+      const refused = illustrations(channelRoot, ["doctor", "--channel", "beta"]);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toMatch(/"beta" is not a known release channel \(known: next\)/);
+    });
   });
 
   it("orders versions", () => {
