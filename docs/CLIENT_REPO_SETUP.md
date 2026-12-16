@@ -385,6 +385,57 @@ out; `preview-role-arn` only with the `preview/**` trigger, and only from
 environment and the role from the branch, never from an input. `main`
 builds and publishes exactly what it did before.
 
+### Dev builds
+
+With Dev builds, every push to a branch other than `main` (and other than
+`preview/**`, if the repository still has release channels) publishes every
+product to staging as `<clientKey>--dev--<productKey>`, labelled with the
+branch; in the staging portal a Dev tool's "Switch to branch…" then picks
+the branch (`docs/PUBLISHING.md`, "Dev builds"). Add one more workflow file;
+`ci.yml` and `release.yml` stay as they are. Until the variable
+`DEFINITION_DEV_PUBLISH_ROLE_ARN` exists the runs only show a notice, so
+the file can be merged before the Dev role exists.
+
+#### `.github/workflows/pdf-dev.yml` for Dev builds
+
+```yaml
+name: PDF Dev
+
+on:
+  push:
+    branches:
+      - '**'
+      - '!main'
+      - '!preview/**'
+      - '!dependabot/**'
+      - '!renovate/**'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dev-release:
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-dev.yml@v<version>
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      dev-role-arn: ${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }}
+      aws-region: ${{ vars.DEFINITION_AWS_REGION }}
+      bucket: ${{ vars.DEFINITION_BUCKET }}
+```
+
+Exactly this form: the five branch patterns in this order, quoted, in block
+style, no path filter, no tags, no `concurrency` (the called workflow lets a
+newer push cancel the checks but never a publish that has started);
+`workflow_dispatch` may be left out. A repository that also holds screens
+adds `typecheck-command: npm run pdf:typecheck` and
+`test-command: npm run pdf:test` under `with`, as for `pdf-release.yml`.
+Its screens' Dev caller is the UI toolkit's to define; `check-workflows`
+accepts the UI toolkit's `publish-release.yml` called from a file with these
+same five patterns.
+
 ### Check it
 
 With Typst 0.15.1 installed:
@@ -426,6 +477,15 @@ The preview environment is the only thing that keeps a preview branch from
 using `main`'s role and the reverse: neither role has a branch rule of its
 own.
 
+For Dev builds, also, before the Dev role exists:
+
+6. **Environment** `staging-dev`, with deployment branches set to "Selected
+   branches and tags" and exactly two branch rules, both of type branch:
+   `*` and `**/*`. No tag rule. `staging-candidates` stays limited to `main`.
+
+The Dev role trusts only `staging-dev`, so this environment is what keeps
+tags, and anything but a branch, from publishing Dev builds.
+
 ## 4. The publishing role (maintainer)
 
 First confirm step 3.1 on GitHub. With release channels, first also
@@ -450,6 +510,7 @@ into repository variables, never into a file:
 | `DEFINITION_BUCKET` | the staging definitions bucket |
 | `DEFINITION_PUBLISH_ENABLED` | `true`, set last, when the first release should go out |
 | `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN` | with release channels only: the preview role, which only `staging-preview-pdfs` can assume and which may write only `definitions/<clientKey>--<channel>--*` |
+| `DEFINITION_DEV_PUBLISH_ROLE_ARN` | with Dev builds only: the Dev role (its name ends in `-dev`), which only `staging-dev` can assume and which may write only `definitions/<clientKey>--dev--*`. Without it, branch pushes publish nothing and say so |
 
 None is a secret, and the workflows use no secrets. Set
 `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN` only after `staging-preview-pdfs`
@@ -468,7 +529,9 @@ the four variables exist (names only; it never reads a value), that
 default branch. When the release workflow runs on `preview/**` it also
 checks `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN`, that `staging-preview-pdfs`
 is limited to `preview/next` (or, with a note, `preview/*`), and that a
-ruleset applies to `preview/next`.
+ruleset applies to `preview/next`. With a `publish-dev.yml` caller it checks
+that `staging-dev` allows exactly the branch patterns `*` and `**/*`, and
+notes when `DEFINITION_DEV_PUBLISH_ROLE_ARN` is not set yet.
 
 ## 6. The first release (developer, then maintainer)
 

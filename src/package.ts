@@ -32,6 +32,8 @@ export const REVIEW_TYP = join(KIT_ROOT, "typst", "review.typ");
 export const KIT_WORKFLOW_PREFIX = "Illustration-innovators/illustrations-kit/.github/workflows/";
 export const CLIENT_CI_WORKFLOW = `${KIT_WORKFLOW_PREFIX}client-ci.yml`;
 export const PUBLISH_WORKFLOW = `${KIT_WORKFLOW_PREFIX}publish-release.yml`;
+/** The Dev channel's: every other branch's push (src/channels.ts). */
+export const DEV_PUBLISH_WORKFLOW = `${KIT_WORKFLOW_PREFIX}publish-dev.yml`;
 
 /** The ref a client repository calls the workflows at: the installed
  *  version's tag. */
