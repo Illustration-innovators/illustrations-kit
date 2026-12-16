@@ -821,7 +821,8 @@ export type ReleaseManifest = ReleaseManifest1 | ReleaseManifest2;
  *  The portal refuses a key it does not know, at the top level and inside
  *  build and source. So nothing records yet which branch a main build's
  *  merge commit brought in (mergedBranchCommit in src/source.ts can find
- *  it): that needs the portal to accept a new optional key first. */
+ *  it): that needs the portal to accept the optional top-level key
+ *  mergedFrom first. */
 export const MANIFEST_KEYS_1 = [
   "schemaVersion", "kind", "definitionKey", "clientKey", "productKey", "contractVersion", "runtime", "operations",
   "documents", "constants", "derivations", "sourceRepository", "sourceCommit", "files", "releaseId",

@@ -98,11 +98,10 @@ export function devBranchProblem(ref: string): string | null {
   const branch = ref.startsWith(prefix) ? ref.slice(prefix.length) : ref;
   const refuse = (reason: string) => `Branch "${escapeRefused(branch)}" cannot publish a Dev build: ${reason}. Rename the branch and push again.`;
   if (!ref.startsWith(prefix)) return refuse("only a branch (refs/heads/<branch>) publishes a Dev build");
-  if (branch.length < 1) return refuse("the name is empty");
-  if (branch.length > MAX_DEV_BRANCH_LENGTH) return refuse(`the name is longer than ${MAX_DEV_BRANCH_LENGTH} characters`);
+  if (branch.length < 1 || branch.length > MAX_DEV_BRANCH_LENGTH) return refuse(`a branch name is 1 to ${MAX_DEV_BRANCH_LENGTH} characters`);
   if (branch === MAIN_BRANCH) return refuse("main publishes Live builds");
-  if (branch.startsWith(PREVIEW_BRANCH_PREFIX)) return refuse("preview/ branches publish their own channel");
-  if (DEV_FORBIDDEN.test(branch)) return refuse("the name holds a control, format, surrogate or line separator character");
+  if (branch.startsWith(PREVIEW_BRANCH_PREFIX)) return refuse("preview/ branches publish channel builds");
+  if (DEV_FORBIDDEN.test(branch)) return refuse("it contains a control, format (bidirectional or zero-width), surrogate or line or paragraph separator character");
   return null;
 }
 

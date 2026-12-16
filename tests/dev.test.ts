@@ -25,16 +25,16 @@ const OTHER_COMMIT = "e".repeat(40);
 /** The shared table: the portal and the UI toolkit test the same rows. */
 const ACCEPTED = ["fix-rounding", "feature/Äpfel", "a", "b".repeat(200), "mainline", "previews"];
 const REFUSED: [string, RegExp][] = [
-  ["refs/heads/", /the name is empty/],
+  ["refs/heads/", /a branch name is 1 to 200 characters/],
   ["refs/heads/main", /main publishes Live builds/],
-  ["refs/heads/preview/next", /preview\/ branches publish their own channel/],
-  ["refs/heads/preview/x", /preview\/ branches publish their own channel/],
-  [`refs/heads/${"b".repeat(201)}`, /longer than 200 characters/],
-  ["refs/heads/fix-‮rounding", /control, format, surrogate or line separator/],
-  ["refs/heads/fix-⁦rounding", /control, format, surrogate or line separator/],
-  ["refs/heads/fix-​rounding", /control, format, surrogate or line separator/],
-  ["refs/heads/fix-‍rounding", /control, format, surrogate or line separator/],
-  ["refs/heads/fix-\u0007rounding", /control, format, surrogate or line separator/],
+  ["refs/heads/preview/next", /preview\/ branches publish channel builds/],
+  ["refs/heads/preview/x", /preview\/ branches publish channel builds/],
+  [`refs/heads/${"b".repeat(201)}`, /a branch name is 1 to 200 characters/],
+  ["refs/heads/fix-‮rounding", /it contains a control, format \(bidirectional or zero-width\), surrogate or line or paragraph separator character/],
+  ["refs/heads/fix-⁦rounding", /it contains a control, format \(bidirectional or zero-width\), surrogate or line or paragraph separator character/],
+  ["refs/heads/fix-​rounding", /it contains a control, format \(bidirectional or zero-width\), surrogate or line or paragraph separator character/],
+  ["refs/heads/fix-‍rounding", /it contains a control, format \(bidirectional or zero-width\), surrogate or line or paragraph separator character/],
+  ["refs/heads/fix-\u0007rounding", /it contains a control, format \(bidirectional or zero-width\), surrogate or line or paragraph separator character/],
   ["refs/tags/v1", /only a branch \(refs\/heads\/<branch>\) publishes a Dev build/],
   ["refs/pull/1/merge", /only a branch \(refs\/heads\/<branch>\) publishes a Dev build/],
 ];
@@ -51,15 +51,15 @@ describe("the Dev branch rule", () => {
   });
 
   it("also refuses a lone surrogate and the line and paragraph separators, and counts string length", () => {
-    for (const c of ["\uD800", "\uDC00", " ", " ", "\u0085", "﻿", "­"]) expect(devBranchProblem(`refs/heads/a${c}b`), escapeRefused(c)).toMatch(/control, format, surrogate/);
+    for (const c of ["\uD800", "\uDC00", " ", " ", "\u0085", "﻿", "­"]) expect(devBranchProblem(`refs/heads/a${c}b`), escapeRefused(c)).toMatch(/control, format \(bidirectional or zero-width\), surrogate/);
     // An astral character is two code units of the 200.
     expect(devBranchProblem(`refs/heads/${"\u{1F600}".repeat(100)}`)).toBeNull();
-    expect(devBranchProblem(`refs/heads/${"\u{1F600}".repeat(100)}b`)).toMatch(/longer than 200/);
+    expect(devBranchProblem(`refs/heads/${"\u{1F600}".repeat(100)}b`)).toMatch(/a branch name is 1 to 200 characters/);
   });
 
   it("writes refused characters as \\u{hex} in its message", () => {
     expect(devBranchProblem("refs/heads/fix-‮rounding")).toBe(
-      'Branch "fix-\\u{202e}rounding" cannot publish a Dev build: the name holds a control, format, surrogate or line separator character. Rename the branch and push again.',
+      'Branch "fix-\\u{202e}rounding" cannot publish a Dev build: it contains a control, format (bidirectional or zero-width), surrogate or line or paragraph separator character. Rename the branch and push again.',
     );
     expect(devBranchProblem("refs/heads/\u0007")).toContain('"\\u{7}"');
     expect(devBranchProblem("refs/tags/v1")).toBe('Branch "refs/tags/v1" cannot publish a Dev build: only a branch (refs/heads/<branch>) publishes a Dev build. Rename the branch and push again.');
@@ -356,7 +356,7 @@ describe("publishing Dev builds", () => {
 
   it("writes the messages with the branch escaped", () => {
     expect(sameAsLine(4, "refs/heads/fix-rounding")).toBe("Same as build 4: nothing new to publish. In the portal, switch to branch fix-rounding.");
-    expect(sameAsLine(null, "refs/heads/x")).toBe("Same as an earlier build: nothing new to publish. In the portal, switch to branch x.");
+    expect(sameAsLine(null, "refs/heads/x")).toBe("Already published: nothing new to publish. In the portal, switch to branch x.");
     expect(devSummary([])).toBe("");
     expect(devSummary([{ definitionKey: "a--dev--b", releaseId: "0", prefix: "", uploaded: 1, alreadyThere: 0, releaseJson: "uploaded", dev: { ref: "refs/heads/[x](y)" } }])).toMatch(/pick \\\[x\\\]\\\(y\\\)\./);
   });
@@ -388,7 +388,7 @@ describe("the command line, for Dev", () => {
     expect(built.stdout).toMatch(/^Channel: dev, names <clientKey>--dev--<productKey> for branch fix-rounding \(branch fix-rounding\)$/m);
     const refused = ci("refs/heads/fix-‮rounding");
     expect(refused.status).toBe(1);
-    expect(refused.stderr.trim()).toBe('Branch "fix-\\u{202e}rounding" cannot publish a Dev build: the name holds a control, format, surrogate or line separator character. Rename the branch and push again.');
+    expect(refused.stderr.trim()).toBe('Branch "fix-\\u{202e}rounding" cannot publish a Dev build: it contains a control, format (bidirectional or zero-width), surrogate or line or paragraph separator character. Rename the branch and push again.');
     expect(ci("refs/heads/main").stderr).toMatch(/main publishes Live builds/);
   });
 });

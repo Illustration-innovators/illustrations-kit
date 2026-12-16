@@ -672,10 +672,11 @@ function publishVerified(release: VerifiedRelease, bucket: string, aws: AwsCli, 
 
 /* ---------- Dev messages ---------- */
 
-/** The log line for a Dev release that was already published, with the
+/** The log line for a Dev release that was already published ("Already
+ *  published" when the earlier release.json has no build number), with the
  *  branch written by `show` (for logs, refused characters as \u{hex}). */
 export function sameAsLine(build: number | null, ref: string, show: (branch: string) => string = escapeRefused): string {
-  return `${build === null ? "Same as an earlier build" : `Same as build ${build}`}: nothing new to publish. In the portal, switch to branch ${show(devBranchOf(ref))}.`;
+  return `${build === null ? "Already published" : `Same as build ${build}`}: nothing new to publish. In the portal, switch to branch ${show(devBranchOf(ref))}.`;
 }
 
 /** What to do after a new Dev release, with the branch written by `show`. */

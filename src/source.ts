@@ -74,10 +74,12 @@ export function checkSourceRepository(sourceRepository: string, expected: string
  *  fetches the full history). Information only.
  *
  *  Not written into release.json yet: the portal refuses keys it does not
- *  know at the top level and inside build and source (src/release.ts, above
- *  MANIFEST_KEYS_1). It needs the portal to accept, for example, an
- *  optional source-like key on plain names first, ignored when an earlier
- *  release.json is compared, like build. */
+ *  know at the top level of a definition release.json (src/release.ts,
+ *  above MANIFEST_KEYS_1). The agreed field is an optional top-level
+ *  mergedFrom: { commit: <40 hex>, ref?: "refs/heads/<branch>" } on a main
+ *  build, opt-in, never in source, build or a hashed file; the portal must
+ *  list it among its allowed keys, and leave it out when an earlier
+ *  release.json is compared, before the kit writes it. */
 export function mergedBranchCommit(repoRoot: string, commit: string): string | null {
   if (!COMMIT.test(commit)) return null;
   const line = git(repoRoot, ["rev-list", "--parents", "-n", "1", commit]);
