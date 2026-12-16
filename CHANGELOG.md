@@ -1,5 +1,54 @@
 # @illustrata/illustrations-kit
 
+## 0.7.0
+
+### Minor Changes
+
+- Dev builds. Every push to a branch other than `main` (and other than
+  `preview/**`) can publish every product to staging as
+  `<clientKey>--dev--<productKey>`, labelled with its branch; in the staging
+  portal a Dev tool's "Switch to branch…" picks the branch. Branch, build,
+  switch; merge to `main` when the work is approved. Plain and `next`
+  releases are unchanged, byte for byte (same release IDs and
+  `release.json`).
+
+  - New reusable workflow `publish-dev.yml`, called from a file of its own
+    (`docs/CLIENT_REPO_SETUP.md`, "Dev builds") on a push to every branch
+    but `main`, `preview/**`, `dependabot/**` and `renovate/**`, with no
+    path filter, and by hand. Environment `staging-dev`, role variable
+    `DEFINITION_DEV_PUBLISH_ROLE_ARN`; without the variable it shows a
+    notice and publishes nothing, so the caller can be merged first. Tags,
+    pull requests and forks never publish. A newer push cancels the checks
+    and build, never a publish that has started. `publish-release.yml` is
+    unchanged.
+  - A Dev release holds `assets/build-source.json`
+    (`{"version":1,"ref":"refs/heads/<branch>"}`), so each branch has its
+    own release ID and the same branch built again keeps it, and its
+    `release.json` ends with `source` (`channel`, `ref`, `repositoryId`,
+    `runId`, `runAttempt`). Publishing the same branch again compares
+    without `source` and says "Same as build N".
+  - The branch rule, shared word for word with the portal and the UI
+    toolkit: 1 to 200 characters, not `main`, not under `preview/`, no
+    control, format, surrogate or line or paragraph separator character.
+    A Dev build's summary drops those characters instead of failing.
+  - `build-release`, `publish` and `doctor` take `--channel dev` (allowed in
+    GitHub Actions, where the branch is `GITHUB_REF`'s) and, locally,
+    `--branch <name>`. `check-workflows` accepts one Dev caller and the UI
+    toolkit's publish caller on the same branches; `doctor --online` checks
+    `staging-dev` (`*` and `**/*`, branches only).
+  - Every build now refuses a release file path holding `--dev--` or
+    `--next--`.
+
+  Portal first: staging must know the `dev` channel (its known channels,
+  and a `source` rule for `dev` that accepts `refs/heads/<branch>` by the
+  branch rule) and production must refuse `--dev--` names before a
+  repository publishes Dev builds. The platform's Dev roles and each
+  repository's `staging-dev` environment come before the variable.
+
+  Upgrading: `npx --no-install illustrations upgrade 0.7.0` (the shared
+  section of `AGENTS.md` changed). Existing repositories need no other
+  change; Dev builds start when `pdf-dev.yml` is added.
+
 ## 0.6.0
 
 ### Minor Changes

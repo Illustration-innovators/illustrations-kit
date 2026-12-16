@@ -25,7 +25,7 @@ client whose key is `acme`.
   product.
 - **Release ID**: the SHA-256 of the release's file list (below). The same
   files always give the same ID. Everything in `release.json` other than
-  `sourceRepository`, `sourceCommit` and `build` is also in a listed file
+  `sourceRepository`, `sourceCommit`, `build` and `source` is also in a listed file
   (`contract.json` repeats `documents`, `constants` and `derivations`), so
   changing any of it changes the ID.
 - **Release number** (v1, v2): given by the portal when it registers a
@@ -413,12 +413,15 @@ The kit's own tests carry a small made-up contract 2 product
 | `fixtures/<case>.json` | Each saved case: request, and each call's workbook outputs and Coherent's response metadata. |
 | `fixtures/<case>.model.json` | The approved model for that case. |
 | `review.json` | Only for a product with `review.ts`: the PDF design review's inputs, base cases and placeholder rules (below, "`review.json`"). |
+| `assets/build-source.json` | Only in a Dev build (`docs/PUBLISHING.md`, "Dev builds"): exactly `{"version":1,"ref":"refs/heads/<branch>"}` and a line break, keys in that order, so each branch's build has its own release ID. Only the branch: never a commit, a time or a run. The portal's runtime, renderer, replay and design review never read it. Every other build refuses it. |
 
 Allowed file types, and the content type recorded for each: `.json`
 `application/json`, `.mjs` `text/javascript`, `.typ` `text/plain`, `.ttf`
 `font/ttf`, `.otf` `font/otf`, `.svg` `image/svg+xml`, `.png` `image/png`.
 Any other file fails the build. Paths match
-`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`, with no `.` or `..` segment.
+`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`, with no `.` or `..` segment, and
+never hold `--dev--` or `--next--`, which would read as a channel's name in
+the bucket.
 
 ## `release.json`
 
@@ -429,7 +432,7 @@ Two-space indent, a trailing newline, and the keys in exactly this order
 |---|---|
 | `schemaVersion` | `1` for runtime contract 1, `2` for runtime contract 2 |
 | `kind` | `"product-definition"` |
-| `definitionKey` | `<clientKey>--<productKey>`; for a build of a release channel, `<clientKey>--<channel>--<productKey>`, with a channel the kit knows (`next`; `docs/PUBLISHING.md`, "Channels"). The build, the folder check and the publisher refuse any other form. `contract.json` repeats it, so it is part of the release ID |
+| `definitionKey` | `<clientKey>--<productKey>`; for a build of a release channel, `<clientKey>--<channel>--<productKey>`, with a channel the kit knows (`next`, and `dev` for Dev builds; `docs/PUBLISHING.md`, "Channels" and "Dev builds"). The build, the folder check and the publisher refuse any other form. `contract.json` repeats it, so it is part of the release ID |
 | `clientKey`, `productKey` | as above, plain in a channel's build too |
 | `contractVersion` | e.g. `"1.0"` |
 | `runtime` | `{ "contract": 1 }` or `{ "contract": 2 }`, equal to `schemaVersion` |
@@ -443,7 +446,8 @@ Two-space indent, a trailing newline, and the keys in exactly this order
 | `sourceCommit` | the 40-character commit the release was built from: HEAD, when the working tree has no changed or untracked file and, in CI, HEAD is `GITHUB_SHA` (`src/source.ts`). Otherwise `null`, and the publisher refuses the release |
 | `files` | every file except `release.json`: `{ "path", "sha256", "size", "contentType" }`, keys in that order, sorted by `path` in plain code-point order |
 | `releaseId` | lower-case hex SHA-256 of `JSON.stringify(files)` |
-| `build` | only in CI: `{ "number", "runId", "builtAt", "summary" }`. Not part of the release ID |
+| `build` | only in CI: `{ "number", "runId", "builtAt", "summary" }`. Not part of the release ID. A Dev build's `summary` has no control, invisible formatting, text-direction or line separator character (the build drops them) |
+| `source` | only for a Dev build in CI, last: `{ "channel": "dev", "ref": "refs/heads/<branch>", "repositoryId", "runId", "runAttempt" }`, keys in that order. `ref` is the branch in `assets/build-source.json`, `runId` equals `build.runId`, `repositoryId` is a positive whole number and `runAttempt` 1 to 1000. Not part of the release ID; a release already published is compared without it. Every other build refuses it |
 
 Constant and derivation names match `^[a-z][A-Za-z0-9]*$` and are unique
 across both lists.

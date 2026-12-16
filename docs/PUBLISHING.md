@@ -13,7 +13,8 @@ repository. Setting a repository up for publishing is in
 The repository's release workflow (`.github/workflows/release.yml`) runs on
 every push to `main` and when started by hand from `main` (and, in a
 repository with release channels, on every push to a `preview/<channel>`
-branch: below, "Channels"). It calls the kit's reusable
+branch: below, "Channels"). Pushes to every other branch are Dev builds,
+published by a workflow of their own (below, "Dev builds"). It calls the kit's reusable
 `publish-release.yml` at the installed kit's tag, and does nothing unless
 the repository variable `DEFINITION_PUBLISH_ENABLED` is `true`. One publish
 runs at a time per branch. Its two jobs:
@@ -244,12 +245,100 @@ the platform's AWS configuration; then one reviewed line in the kit's
 `preview/<channel>`. The environment `staging-preview-pdfs` and its role
 serve every channel of the repository.
 
-**Not recorded yet.** `release.json` does not say which branch, run or
-repository ID published a release: the portal refuses fields it does not
-know, so the kit writes them only once a portal that accepts them is live
-in staging and production. The channel is read from `definitionKey`. They
-are to go last, after `build`, as one optional object, `source`:
-`channel`, `ref`, `repositoryId`, `runId`, `runAttempt`.
+**Where a release came from.** Plain and `next` releases do not say which
+branch, run or repository ID published them; their channel is read from
+`definitionKey`. Only a Dev build writes `source` (below). Which branch a
+`main` build's merge brought in is not recorded either: the portal refuses
+fields it does not know, so the planned optional `mergedFrom`
+(`{ "commit", "ref" }`) waits for the portal to accept it.
+
+## Dev builds
+
+Every push to a branch other than `main` (and other than `preview/**`)
+publishes a **Dev build** of every product to staging, so the client's work
+in progress can be tried in the portal before it is merged.
+
+1. **Branch.** Make a branch from `main` and push. Name it plainly: the
+   name shows in GitHub, in the portal and on the client's screen, so never
+   put a client person's name or data in it (or in a commit title).
+2. **Build.** The repository's Dev workflow (`.github/workflows/pdf-dev.yml`,
+   calling the kit's `publish-dev.yml`) runs the checks and tests, then
+   builds and publishes every product, changed or not, as
+   `<clientKey>--dev--<productKey>` (for example `acme--dev--myga`). That
+   takes a few minutes; the run's summary then says: `In the staging
+   portal, open the client's Dev tool, press "Switch to branch…" and pick
+   <branch>.`
+3. **Switch.** In the staging portal, open the client's Dev tool, press
+   "Switch to branch…" and pick the branch. Its screens and PDF products
+   move to that branch's builds together. Push again and use "Update to
+   newest build of `<branch>`".
+4. **Release.** When the client approves, merge the branch into `main`.
+   `main`'s release workflow publishes the plain names as always, and staff
+   take that build through staging to production. A Dev build never reaches
+   production: production refuses every `--dev--` name.
+
+| The run is on | It publishes | Environment (deployment branches) | Role |
+|---|---|---|---|
+| `main` | `acme--myga` | `staging-candidates` (`main`) | `DEFINITION_PUBLISH_ROLE_ARN` |
+| any other branch, `fix-rounding` | `acme--dev--myga` for `fix-rounding` | `staging-dev` (`*`, `**/*`, branches only) | `DEFINITION_DEV_PUBLISH_ROLE_ARN` |
+| a tag, a pull request, a fork | nothing | | |
+
+- **One name, one release per branch.** Every branch publishes under the
+  same Dev name; which branch a release is for is inside it. A Dev release
+  holds one more file, `assets/build-source.json`, exactly
+  `{"version":1,"ref":"refs/heads/<branch>"}` and a line break, and is in
+  the release ID like every file. So two branches with the same files give
+  two releases, and pushing the same branch again with nothing changed gives
+  the same release ID. Only the branch is in it: never a commit, a time or
+  a run.
+- **Pushing again.** Every push publishes every product. A product that has
+  not changed since the branch's last push is found already there: its run
+  says `Same as build <N>: nothing new to publish. In the portal, switch to
+  branch <branch>.` (`Already published: ...` when the earlier release has
+  no build number) and nothing is uploaded. The first `release.json` is
+  kept; the new run's commit, build and `source` are not written.
+- **`source`.** A Dev release's `release.json` ends with `source`:
+  `{ "channel": "dev", "ref": "refs/heads/<branch>", "repositoryId",
+  "runId", "runAttempt" }` from the GitHub run. It is in no hashed file, and
+  a release already published is compared without it (as without `build`
+  and `sourceCommit`). Plain and `next` releases have none.
+- **Branch names.** The portal's rule, which the kit applies before
+  anything is uploaded: 1 to 200 characters, not `main`, not under
+  `preview/`, and no control, invisible formatting, text-direction or line
+  separator character. A refused name fails the run: `Branch "<name>"
+  cannot publish a Dev build: <reason>. Rename the branch and push again.`
+  (for a tag or another ref that is not a branch, the whole ref is shown)
+  Such characters are shown as `\u{hex}` in every message. `dependabot/**`
+  and `renovate/**` branches do not run the Dev workflow at all.
+- **Commit titles.** A Dev build's summary (its commit title) drops those
+  same characters instead of failing, so an emoji or a pasted direction mark
+  in a title is harmless.
+- **A newer push.** It cancels the older run's checks and build. A publish
+  that has started is never cancelled; the newer run's publish waits for
+  it. A run whose commit is no longer its branch's head publishes nothing.
+- **Not set up yet.** Until the repository variable
+  `DEFINITION_DEV_PUBLISH_ROLE_ARN` exists, each push only shows the notice
+  "Dev builds not published"; nothing fails. Create the environment
+  `staging-dev` first (`docs/CLIENT_REPO_SETUP.md`, step 3), then the Dev
+  role, then the variable.
+- **Kept apart.** The Dev role trusts only `staging-dev`, and may write
+  only `definitions/<clientKey>--dev--*`; `main`'s role may not write
+  `--dev--` names. A release's file paths may never hold `--dev--` or
+  `--next--` (every build refuses them), so a path can never look like a
+  channel's name in the bucket.
+- **Locally.** `--channel dev --branch <name>` builds or checks a Dev
+  release for a branch; the current git branch is never read. A local Dev
+  release has no `source`, so it cannot be published from your machine:
+  Dev releases are published from GitHub Actions.
+
+```bash
+npx --no-install illustrations build-release --channel dev --branch fix-rounding --out /tmp/dev
+```
+
+In GitHub Actions the workflow passes `--channel dev` and the branch is the
+run's own (`GITHUB_REF`); `--channel dev` is refused on `main`, on
+`preview/**`, and on anything that is not a branch. The caller and the
+settings are in `docs/CLIENT_REPO_SETUP.md`, "Dev builds".
 
 ## What the portal does next
 
@@ -368,7 +457,16 @@ free:
   `group: ci-${{ github.ref }}` or `group: pdf-ci-${{ github.ref }}` (for
   a repository whose screens' CI caller uses `ci-`), with
   `cancel-in-progress: true`;
-- both at the tag of the installed kit, `v<version>`
+- the optional Dev caller (`pdf-dev.yml`, at most one) runs on a push with
+  exactly the branches `'**'`, `'!main'`, `'!preview/**'`,
+  `'!dependabot/**'`, `'!renovate/**'` (in that order, block style; no
+  `paths`, no `tags`) and optionally by hand, has no `concurrency`, and its
+  one job, named `dev-release`, calls `publish-dev.yml` with exactly
+  `contents: read` and `id-token: write`, the `DEFINITION_PUBLISH_ENABLED`
+  switch and exactly
+  `dev-role-arn: ${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }}`,
+  `aws-region` and `bucket` from their `DEFINITION_*` variables;
+- all at the tag of the installed kit, `v<version>`
   (`npx --no-install illustrations sync` sets it);
 - either may add `typecheck-command` and `test-command` under `with`, as
   literal text without `${{ }}`. Only the job without AWS access runs them.
@@ -399,7 +497,8 @@ trusts is the boundary. What it does check on these calls:
   level; no `id-token: write` on the CI call;
 - a file with a publish call runs only on a push to `main`
   (`on: push: branches: - main`), or to `main` and `preview/**` for
-  release channels, with no other branch or filter, and, optionally,
+  release channels, or to the Dev branches (the five patterns of the kit's
+  Dev caller), with no other branch or filter, and, optionally,
   `workflow_dispatch`: no `pull_request`, `schedule` or other trigger, and
   not by hand alone. Its preview role (`preview-role-arn`) is an
   `ILLUSTRATA_*` variable like its others, never a `DEFINITION_*` one.
@@ -413,8 +512,9 @@ limited to the preview branches. The UI toolkit's other reusable workflows are r
 `client-ci.yml` takes the screenshots.
 
 No other job may hold cloud credentials (`id-token: write`,
-configure-aws-credentials or a `role-to-assume`): only the job that calls
-the kit's `publish-release.yml` and jobs that call the UI toolkit's. No
+configure-aws-credentials or a `role-to-assume`): only the jobs that call
+the kit's `publish-release.yml` and `publish-dev.yml`, and jobs that call
+the UI toolkit's. No
 other reusable workflow may be called.
 
 A repository may have small workflows of its own. In every workflow the

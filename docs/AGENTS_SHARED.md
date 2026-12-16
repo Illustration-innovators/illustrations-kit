@@ -172,6 +172,12 @@ By default a JSON caller gets Coherent's response as sent plus a small
   for the staging Next set-up only; production refuses those names. Work
   reaches production only by merging its own branch to `main`: never merge
   a preview branch into `main` or into a feature branch.
+- With Dev builds (`pdf-dev.yml`), every push to any other branch publishes
+  every product as `<clientKey>--dev--<productKey>` for that branch; in the
+  staging portal the client's Dev tool switches to it ("Switch to
+  branch…"). Branch names and commit titles show in the portal: never put a
+  client person's name or data in them. Merge to `main` only when the work
+  is approved.
 - Text files are LF. The same commit must give the same release ID on every
   machine.
 

@@ -63,7 +63,7 @@ What a finished repository has, whichever way it was made:
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
-    "@illustrata/illustrations-kit": "0.6.0",
+    "@illustrata/illustrations-kit": "0.7.0",
     "@types/node": "22.18.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
@@ -272,7 +272,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v0.6.0
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/client-ci.yml@v0.7.0
     permissions:
       contents: read
 ```
@@ -293,7 +293,7 @@ permissions: {}
 jobs:
   release:
     if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
-    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v0.6.0
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-release.yml@v0.7.0
     permissions:
       contents: read
       id-token: write
@@ -499,6 +499,11 @@ only this repository's `staging-candidates` environment can assume, which
 may write only under `definitions/<clientKey>--`, once per file. Record the
 repository as the client key's in the portal's registry as well: the portal
 refuses a release whose `sourceRepository` is another one.
+
+With Dev builds, first confirm step 3.6 (`doctor --online` reports
+`Environment staging-dev is limited to *, **/*`); only then create the
+repository's Dev role, which trusts `staging-dev` only and may write only
+`definitions/<clientKey>--dev--*`. Its name ends in `-dev`.
 
 Give the developer the role's ARN, the region and the bucket's name. They go
 into repository variables, never into a file:
