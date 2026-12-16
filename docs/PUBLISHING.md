@@ -316,7 +316,7 @@ in progress can be tried in the portal before it is merged.
   are compared as exact strings, with no Unicode normalisation and no case
   folding: `Fix-Rounding` and `fix-rounding` are two branches with two
   releases. GitHub's concurrency groups may treat names that differ only in
-  letter case as one, so such branches may wait for each other's runs.
+  letter case as one, so such branches may cancel or wait for each other's runs.
   `gh-readonly-queue/**` (the merge queue's), `dependabot/**` and
   `renovate/**` branches do not run the Dev workflow at all.
 - **Commit titles.** A Dev build's summary (its commit title) drops those
