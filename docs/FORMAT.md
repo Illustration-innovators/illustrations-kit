@@ -419,9 +419,9 @@ Allowed file types, and the content type recorded for each: `.json`
 `application/json`, `.mjs` `text/javascript`, `.typ` `text/plain`, `.ttf`
 `font/ttf`, `.otf` `font/otf`, `.svg` `image/svg+xml`, `.png` `image/png`.
 Any other file fails the build. Paths match
-`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`, with no `.` or `..` segment, and
-never hold `--dev--` or `--next--`, which would read as a channel's name in
-the bucket.
+`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`, with no `.` or `..` segment. In a
+Dev build they also may not hold `--dev--` or `--next--`, which would read
+as a channel's name in the bucket.
 
 ## `release.json`
 

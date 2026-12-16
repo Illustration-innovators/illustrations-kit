@@ -263,6 +263,8 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
   // A Dev caller (publish-dev.yml) needs the Dev environment; its role
   // variable is optional until the Dev role exists.
   const dev = publishCallerDev(repoRoot);
+  /** Whether DEFINITION_DEV_PUBLISH_ROLE_ARN exists; null when unknown. */
+  let devRoleSet: boolean | null = null;
 
   out.push(...asked("the repository variables", () => {
     // --jq keeps only the names, so no value is ever read here.
@@ -277,6 +279,7 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
     }
     const results = variables.map((v) => (set.has(v) ? ok(`Variable ${v} exists`) : missing(`Variable ${v} does not exist (Settings, Secrets and variables, Actions, Variables)`)));
     if (dev) {
+      devRoleSet = set.has(DEV_ROLE_VARIABLE);
       results.push(
         set.has(DEV_ROLE_VARIABLE)
           ? ok(`Variable ${DEV_ROLE_VARIABLE} exists`)
@@ -312,7 +315,14 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
     if (preview) {
       results.push(...environmentCheck(PREVIEW_PUBLISH_ENVIRONMENT, environments, PREVIEW_ENVIRONMENT_FORMS, "preview publishing role"));
     }
-    if (dev) results.push(...environmentCheck(DEV_PUBLISH_ENVIRONMENT, environments, DEV_ENVIRONMENT_FORMS, "Dev publishing role"));
+    // A missing staging-dev is only a note while the Dev role variable is
+    // not set (nothing can publish yet), and a failure once it is (or when
+    // the variable could not be read). Wrong patterns always fail.
+    if (dev) {
+      if (!environments.includes(DEV_PUBLISH_ENVIRONMENT) && devRoleSet === false) {
+        results.push(info(`Environment ${DEV_PUBLISH_ENVIRONMENT} does not exist yet. Create it, limited to *, **/*, before the Dev publishing role exists and before ${DEV_ROLE_VARIABLE} is set`));
+      } else results.push(...environmentCheck(DEV_PUBLISH_ENVIRONMENT, environments, DEV_ENVIRONMENT_FORMS, "Dev publishing role"));
+    }
     return results;
   }));
 

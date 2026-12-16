@@ -676,7 +676,10 @@ function publishVerified(release: VerifiedRelease, bucket: string, aws: AwsCli, 
  *  published" when the earlier release.json has no build number), with the
  *  branch written by `show` (for logs, refused characters as \u{hex}). */
 export function sameAsLine(build: number | null, ref: string, show: (branch: string) => string = escapeRefused): string {
-  return `${build === null ? "Already published" : `Same as build ${build}`}: nothing new to publish. In the portal, switch to branch ${show(devBranchOf(ref))}.`;
+  const branch = show(devBranchOf(ref));
+  return build === null
+    ? `Already published: nothing new to publish. In the portal, switch to branch ${branch} and check the commit it shows.`
+    : `Same as build ${build}: nothing new to publish. In the portal, switch to branch ${branch} and pick build ${build}.`;
 }
 
 /** What to do after a new Dev release, with the branch written by `show`. */

@@ -1122,7 +1122,7 @@ describe("a repository with the UI toolkit's workflows too", () => {
 
   it("hold a UI publish call's file to a push to main, and optionally a manual run", () => {
     const triggers = "on:\n  push:\n    branches:\n      - main\n  workflow_dispatch:\n";
-    const only = "the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), or to the Dev branches (branches: - '**' - '!main' - '!preview/**' - '!dependabot/**' - '!renovate/**'), and may add workflow_dispatch; nothing else";
+    const only = "the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), or to the Dev branches (branches: - '**' - '!main' - '!preview/**' - '!gh-readonly-queue/**' - '!dependabot/**' - '!renovate/**'), and may add workflow_dispatch; nothing else";
     const message = `a workflow that calls ${only}`;
     expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  push:\n    branches:\n      - main\n") }))).toStrictEqual([]);
     expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, `${triggers}  pull_request:\n`) }))).toStrictEqual([message]);
@@ -1192,7 +1192,7 @@ jobs:
     const channels = (to: string) => uiRelease().replace(triggers, to).replace("      tool-dir: ui/illustration\n", "      tool-dir: ui/illustration\n      preview-role-arn: ${{ vars.ILLUSTRATA_PREVIEW_PUBLISH_ROLE_ARN }}\n");
     expect(check(all({ "ui-release.yml": channels("on:\n  push:\n    branches:\n      - main\n      - preview/**\n  workflow_dispatch:\n") }))).toStrictEqual([]);
     expect(check(all({ "ui-release.yml": channels("on:\n  push:\n    branches:\n      - main\n      - preview/**\n") }))).toStrictEqual([]);
-    const message = "a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), or to the Dev branches (branches: - '**' - '!main' - '!preview/**' - '!dependabot/**' - '!renovate/**'), and may add workflow_dispatch; nothing else";
+    const message = "a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), or to the Dev branches (branches: - '**' - '!main' - '!preview/**' - '!gh-readonly-queue/**' - '!dependabot/**' - '!renovate/**'), and may add workflow_dispatch; nothing else";
     for (const branches of ["      - main\n      - preview/*\n", "      - preview/**\n", "      - main\n      - preview/**\n      - staging\n", "      - preview/**\n      - main\n"]) {
       expect(check(all({ "ui-release.yml": channels(`on:\n  push:\n    branches:\n${branches}`) })), branches).toStrictEqual([message]);
     }
@@ -1258,6 +1258,7 @@ on:
       - '**'
       - '!main'
       - '!preview/**'
+      - '!gh-readonly-queue/**'
       - '!dependabot/**'
       - '!renovate/**'
   workflow_dispatch:
@@ -1288,10 +1289,10 @@ describe("a client repository's Dev caller", () => {
   };
   const check = (files: Record<string, string>) => checkClientWorkflows(repo(files), clientRules("1.2.3")).map((p) => p.message);
   const withDev = (change: (text: string) => string) => check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "dev.yml": change(devRelease()) });
-  const on = /^a workflow that calls publish-dev\.yml must have on exactly \{"push":\{"branches":\["\*\*","!main","!preview\/\*\*","!dependabot\/\*\*","!renovate\/\*\*"\]\},"workflow_dispatch":null\} or /m;
+  const on = /^a workflow that calls publish-dev\.yml must have on exactly \{"push":\{"branches":\["\*\*","!main","!preview\/\*\*","!gh-readonly-queue\/\*\*","!dependabot\/\*\*","!renovate\/\*\*"\]\},"workflow_dispatch":null\} or /m;
 
   it("is optional, and passes beside the main and channel callers, with or without a manual run and the command inputs", () => {
-    expect(DEV_BRANCHES).toStrictEqual(["**", "!main", "!preview/**", "!dependabot/**", "!renovate/**"]);
+    expect(DEV_BRANCHES).toStrictEqual(["**", "!main", "!preview/**", "!gh-readonly-queue/**", "!dependabot/**", "!renovate/**"]);
     expect(check({ "ci.yml": clientCi(), "release.yml": clientRelease() })).toStrictEqual([]);
     expect(withDev((t) => t)).toStrictEqual([]);
     expect(withDev((t) => t.replace("  workflow_dispatch:\n", ""))).toStrictEqual([]);
@@ -1304,6 +1305,7 @@ describe("a client repository's Dev caller", () => {
     ["tags", "      - '!renovate/**'\n", "      - '!renovate/**'\n    tags:\n      - v*\n"],
     ["main", "      - '!main'\n", ""],
     ["preview branches", "      - '!preview/**'\n", ""],
+    ["the merge queue's branches", "      - '!gh-readonly-queue/**'\n", ""],
     ["the bots' branches", "      - '!dependabot/**'\n", ""],
     ["another order", "      - '!dependabot/**'\n      - '!renovate/**'\n", "      - '!renovate/**'\n      - '!dependabot/**'\n"],
     ["branches-ignore", "    branches:\n", "    branches-ignore:\n"],
@@ -1317,7 +1319,7 @@ describe("a client repository's Dev caller", () => {
   });
 
   it("refuses flow-style branches", () => {
-    expect(withDev((t) => t.replace(/    branches:\n(      - .*\n)+/, "    branches: ['**', '!main', '!preview/**', '!dependabot/**', '!renovate/**']\n"))).toContain("uses a flow collection ({ ... } or [ ... ]); write it in block style");
+    expect(withDev((t) => t.replace(/    branches:\n(      - .*\n)+/, "    branches: ['**', '!main', '!preview/**', '!gh-readonly-queue/**', '!dependabot/**', '!renovate/**']\n"))).toContain("uses a flow collection ({ ... } or [ ... ]); write it in block style");
     expect(withDev((t) => t.replace("      - '!main'\n", "      - '!mainx'\n")).join("\n")).toMatch(on);
   });
 
@@ -1357,6 +1359,39 @@ describe("a client repository's Dev caller", () => {
     const root = repo({ "ci.yml": clientCi(KIT_VERSION), "release.yml": clientRelease(KIT_VERSION), ...Object.fromEntries(files.map(([name, text]) => [name, text.replaceAll("@v<version>", `@v${KIT_VERSION}`)])) });
     expect(checkClientWorkflows(root)).toStrictEqual([]);
     expect(publishCallerDev(root)).toBe(true);
+  });
+
+  it("passes the UI toolkit's documented Dev caller (its docs/CLIENT_REPO_SETUP.md, ui-dev.yml)", () => {
+    const uiDev = `name: UI Dev build
+on:
+  push:
+    branches:
+      - '**'
+      - '!main'
+      - '!preview/**'
+      - '!gh-readonly-queue/**'
+      - '!dependabot/**'
+      - '!renovate/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dev-illustration:
+    if: vars.ILLUSTRATA_PUBLISH_ENABLED == 'true'
+    uses: ${UI_CALL}/publish-release.yml@v0.8.0
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: \${{ vars.ILLUSTRATA_PUBLISH_ROLE_ARN }}
+      dev-role-arn: \${{ vars.ILLUSTRATA_DEV_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.ILLUSTRATA_AWS_REGION }}
+      bucket: \${{ vars.ILLUSTRATA_RELEASE_BUCKET }}
+      tool-dir: ui/illustration
+      ci-command: npm run ui:ci
+`;
+    const root = repo({ "ci.yml": clientCi(), "release.yml": clientRelease(), "pdf-dev.yml": devRelease(), "ui-dev.yml": uiDev }, { devDependencies: { "@illustrata/client-sdk": "0.8.0" } });
+    expect(checkClientWorkflows(root, clientRules("1.2.3", uiToolkitVersion(root))).map((p) => p.message)).toStrictEqual([]);
   });
 
   it("lets the UI toolkit's publish caller run on the Dev branches too", () => {

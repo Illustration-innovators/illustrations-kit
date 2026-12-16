@@ -291,12 +291,16 @@ in progress can be tried in the portal before it is merged.
   two releases, and pushing the same branch again with nothing changed gives
   the same release ID. Only the branch is in it: never a commit, a time or
   a run.
-- **Pushing again.** Every push publishes every product. A product that has
-  not changed since the branch's last push is found already there: its run
-  says `Same as build <N>: nothing new to publish. In the portal, switch to
-  branch <branch>.` (`Already published: ...` when the earlier release has
-  no build number) and nothing is uploaded. The first `release.json` is
-  kept; the new run's commit, build and `source` are not written.
+- **Pushing again.** Every push publishes every product. A product whose
+  files are the same as an earlier build of the branch is found already
+  there, and nothing is uploaded; its run and the run's summary say
+  `Same as build <N>: nothing new to publish. In the portal, switch to
+  branch <branch> and pick build <N>.` (or, when the earlier release has no
+  build number, `Already published: nothing new to publish. In the portal,
+  switch to branch <branch> and check the commit it shows.`). The first
+  `release.json` is kept; the new run's commit, build and `source` are not
+  written. So after undoing work on a branch, the branch's newest build in
+  the portal is not its latest push: pick build N explicitly.
 - **`source`.** A Dev release's `release.json` ends with `source`:
   `{ "channel": "dev", "ref": "refs/heads/<branch>", "repositoryId",
   "runId", "runAttempt" }` from the GitHub run. It is in no hashed file, and
@@ -308,14 +312,20 @@ in progress can be tried in the portal before it is merged.
   separator character. A refused name fails the run: `Branch "<name>"
   cannot publish a Dev build: <reason>. Rename the branch and push again.`
   (for a tag or another ref that is not a branch, the whole ref is shown)
-  Such characters are shown as `\u{hex}` in every message. `dependabot/**`
-  and `renovate/**` branches do not run the Dev workflow at all.
+  Such characters are shown as `\u{hex}` in every message. Branch names
+  are compared as exact strings, with no Unicode normalisation and no case
+  folding: `Fix-Rounding` and `fix-rounding` are two branches with two
+  releases. GitHub's concurrency groups may treat names that differ only in
+  letter case as one, so such branches may wait for each other's runs.
+  `gh-readonly-queue/**` (the merge queue's), `dependabot/**` and
+  `renovate/**` branches do not run the Dev workflow at all.
 - **Commit titles.** A Dev build's summary (its commit title) drops those
   same characters instead of failing, so an emoji or a pasted direction mark
   in a title is harmless.
 - **A newer push.** It cancels the older run's checks and build. A publish
-  that has started is never cancelled; the newer run's publish waits for
-  it. A run whose commit is no longer its branch's head publishes nothing.
+  that has started is never cancelled; publishes are queued per branch, so
+  an older build never lands after a newer one (a waiting publish may be
+  replaced by a newer one). A run whose commit is no longer its branch's head publishes nothing.
 - **Not set up yet.** Until the repository variable
   `DEFINITION_DEV_PUBLISH_ROLE_ARN` exists, each push only shows the notice
   "Dev builds not published"; nothing fails. Create the environment
@@ -323,16 +333,18 @@ in progress can be tried in the portal before it is merged.
   role, then the variable.
 - **Kept apart.** The Dev role trusts only `staging-dev`, and may write
   only `definitions/<clientKey>--dev--*`; `main`'s role may not write
-  `--dev--` names. A release's file paths may never hold `--dev--` or
-  `--next--` (every build refuses them), so a path can never look like a
-  channel's name in the bucket.
-- **Locally.** `--channel dev --branch <name>` builds or checks a Dev
-  release for a branch; the current git branch is never read. A local Dev
-  release has no `source`, so it cannot be published from your machine:
-  Dev releases are published from GitHub Actions.
+  `--dev--` names. A Dev release's file paths may not hold `--dev--` or
+  `--next--` (the Dev build refuses them). Plain and `next` builds are not
+  checked for this: the bucket's patterns are anchored to the release name.
+- **Locally.** `--channel dev --branch <name>` builds a Dev release for a
+  branch, with the release ID CI will give it; the current git branch is
+  never read. A local Dev release has no `source`, so it cannot be
+  published from your machine, and `publish --check` on it always fails for
+  that reason. Check a local Dev build with `verify-release` instead:
 
 ```bash
 npx --no-install illustrations build-release --channel dev --branch fix-rounding --out /tmp/dev
+npx --no-install illustrations verify-release /tmp/dev/<definitionKey>/<releaseId>
 ```
 
 In GitHub Actions the workflow passes `--channel dev` and the branch is the
@@ -459,6 +471,7 @@ free:
   `cancel-in-progress: true`;
 - the optional Dev caller (`pdf-dev.yml`, at most one) runs on a push with
   exactly the branches `'**'`, `'!main'`, `'!preview/**'`,
+  `'!gh-readonly-queue/**'`,
   `'!dependabot/**'`, `'!renovate/**'` (in that order, block style; no
   `paths`, no `tags`) and optionally by hand, has no `concurrency`, and its
   one job, named `dev-release`, calls `publish-dev.yml` with exactly
@@ -497,7 +510,7 @@ trusts is the boundary. What it does check on these calls:
   level; no `id-token: write` on the CI call;
 - a file with a publish call runs only on a push to `main`
   (`on: push: branches: - main`), or to `main` and `preview/**` for
-  release channels, or to the Dev branches (the five patterns of the kit's
+  release channels, or to the Dev branches (the six patterns of the kit's
   Dev caller), with no other branch or filter, and, optionally,
   `workflow_dispatch`: no `pull_request`, `schedule` or other trigger, and
   not by hand alone. Its preview role (`preview-role-arn`) is an

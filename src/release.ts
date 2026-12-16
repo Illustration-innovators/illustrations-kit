@@ -119,7 +119,7 @@ export function buildSourceText(ref: string): string {
 
 /** Parts of a release file path that would read as a channel's name inside
  *  the definitions bucket, which matches channel names by pattern. A new
- *  release may not have them. */
+ *  Dev release may not have them; other builds are not checked. */
 export const channelPathParts = (): string[] => KNOWN_CHANNELS.map((c) => `--${c}--`);
 
 /** The paths of a new release that hold a channel name part. */
@@ -1130,7 +1130,9 @@ export async function buildRelease(args: {
   if (channel === DEV_CHANNEL) files.push({ path: BUILD_SOURCE_PATH, bytes: Buffer.from(buildSourceText(args.ref!), "utf8") });
   const crlf = carriageReturnProblems(files);
   if (crlf.length) throw new Error(`Release files with CRLF line endings:\n${crlf.join("\n")}`);
-  const named = channelPathProblems(files.map((f) => f.path));
+  // Dev names only: plain and next builds get no new refusal (the bucket's
+  // patterns are anchored to the release name).
+  const named = channel === DEV_CHANNEL ? channelPathProblems(files.map((f) => f.path)) : [];
   if (named.length) throw new Error(`Release files whose paths read as a channel's name:\n${named.join("\n")}`);
 
   const described = describeFiles(files);

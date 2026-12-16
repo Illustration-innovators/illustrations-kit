@@ -351,6 +351,7 @@ on:
       - '**'
       - '!main'
       - '!preview/**'
+      - '!gh-readonly-queue/**'
       - '!dependabot/**'
       - '!renovate/**'
   workflow_dispatch:
@@ -397,6 +398,21 @@ jobs:
       for (const p of [[["*", "branch"]], [["*", "branch"], ["**/*", "branch"], ["v*", "tag"]], [["*", "branch"], ["**/*", "tag"]], [["**", "branch"]]] as [string, string][][]) {
         expect(failing(policies(...p)), JSON.stringify(p)).toStrictEqual([expect.stringMatching(/^Environment staging-dev must allow deployments from the branch \* and the branch \*\*\/\* only \(selected branches\); it allows /)]);
       }
+    });
+
+    it("notes a missing staging-dev while the Dev role variable is unset, and fails once it is set; wrong patterns always fail", () => {
+      const vars = { [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: PUBLISH_VARIABLES.join("\n") };
+      const noEnv = { [`gh api --paginate repos/${SOURCE_REPOSITORY}/environments --jq`]: "staging-candidates\n" };
+      const unset = devOnline({ ...vars, ...noEnv });
+      expect(unset.filter((r) => r.status === "missing")).toStrictEqual([]);
+      expect(unset.filter((r) => r.status === "info").map((r) => r.message)).toContain(
+        "Environment staging-dev does not exist yet. Create it, limited to *, **/*, before the Dev publishing role exists and before DEFINITION_DEV_PUBLISH_ROLE_ARN is set",
+      );
+      expect(devOnline(noEnv).filter((r) => r.status === "missing").map((r) => r.message)).toStrictEqual([
+        "Environment staging-dev does not exist. Create it, limited to *, **/*, before the Dev publishing role exists: GitHub creates an unprotected one on first use",
+      ]);
+      const wrong = devOnline({ ...vars, [`${dev}/deployment-branch-policies`]: JSON.stringify({ branch_policies: [{ name: "*", type: "branch" }] }) });
+      expect(wrong.filter((r) => r.status === "missing").map((r) => r.message)).toStrictEqual([expect.stringMatching(/^Environment staging-dev must allow deployments from the branch \* and the branch \*\*\/\* only/)]);
     });
 
     it("does not ask for the Dev set-up without a Dev caller", () => {

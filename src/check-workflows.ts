@@ -285,8 +285,8 @@ export const COMMAND_INPUTS: readonly string[] = ["typecheck-command", "test-com
 const MAIN_ONLY = [MAIN_BRANCH];
 const WITH_PREVIEW = [MAIN_BRANCH, PREVIEW_BRANCH_FILTER];
 /** The push branches of a Dev caller: every branch but main, the preview
- *  branches and the dependency bots', in this order. */
-export const DEV_BRANCHES: readonly string[] = ["**", `!${MAIN_BRANCH}`, `!${PREVIEW_BRANCH_FILTER}`, "!dependabot/**", "!renovate/**"];
+ *  branches, the merge queue's and the dependency bots', in this order. */
+export const DEV_BRANCHES: readonly string[] = ["**", `!${MAIN_BRANCH}`, `!${PREVIEW_BRANCH_FILTER}`, "!gh-readonly-queue/**", "!dependabot/**", "!renovate/**"];
 
 /** The publish caller's inputs, and the one a caller on preview branches adds. */
 const PUBLISH_INPUTS = { "role-arn": "${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "aws-region": "${{ vars.DEFINITION_AWS_REGION }}", bucket: "${{ vars.DEFINITION_BUCKET }}" };

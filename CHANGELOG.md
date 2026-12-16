@@ -14,7 +14,8 @@
 
   - New reusable workflow `publish-dev.yml`, called from a file of its own
     (`docs/CLIENT_REPO_SETUP.md`, "Dev builds") on a push to every branch
-    but `main`, `preview/**`, `dependabot/**` and `renovate/**`, with no
+    but `main`, `preview/**`, `gh-readonly-queue/**` (the merge queue),
+    `dependabot/**` and `renovate/**`, with no
     path filter, and by hand. Environment `staging-dev`, role variable
     `DEFINITION_DEV_PUBLISH_ROLE_ARN`; without the variable it shows a
     notice and publishes nothing, so the caller can be merged first. Tags,
@@ -26,7 +27,8 @@
     own release ID and the same branch built again keeps it, and its
     `release.json` ends with `source` (`channel`, `ref`, `repositoryId`,
     `runId`, `runAttempt`). Publishing the same branch again compares
-    without `source` and says "Same as build N".
+    without `source` and says "Same as build N … pick build N" (log and
+    run summary). Branch names compare as exact strings.
   - The branch rule, shared word for word with the portal and the UI
     toolkit: 1 to 200 characters, not `main`, not under `preview/`, no
     control, format, surrogate or line or paragraph separator character.
@@ -36,8 +38,10 @@
     `--branch <name>`. `check-workflows` accepts one Dev caller and the UI
     toolkit's publish caller on the same branches; `doctor --online` checks
     `staging-dev` (`*` and `**/*`, branches only).
-  - Every build now refuses a release file path holding `--dev--` or
-    `--next--`.
+  - A Dev build refuses a release file path holding `--dev--` or
+    `--next--`; plain and `next` builds get no new refusal.
+  - `doctor --online`: a missing `staging-dev` is a note until the Dev role
+    variable is set, then a failure; wrong patterns always fail.
 
   Portal first: staging must know the `dev` channel (its known channels,
   and a `source` rule for `dev` that accepts `refs/heads/<branch>` by the

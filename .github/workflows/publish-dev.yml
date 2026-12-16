@@ -1,5 +1,6 @@
 # Reusable workflow: publishes every product's Dev build to the staging
-# definitions bucket, from a push to any branch but main and preview/**
+# definitions bucket, from a push to any branch but main, preview/**, the
+# merge queue's (gh-readonly-queue/**) and the dependency bots'
 # (the Dev channel, src/channels.ts). Each product is published under
 # <clientKey>--dev--<productKey>; the branch is in the release
 # (assets/build-source.json, hashed, and release.json's source), so each
@@ -16,6 +17,7 @@
 #         - '**'
 #         - '!main'
 #         - '!preview/**'
+#         - '!gh-readonly-queue/**'
 #         - '!dependabot/**'
 #         - '!renovate/**'
 #     workflow_dispatch:

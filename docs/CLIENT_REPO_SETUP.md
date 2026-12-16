@@ -388,7 +388,8 @@ builds and publishes exactly what it did before.
 ### Dev builds
 
 With Dev builds, every push to a branch other than `main` (and other than
-`preview/**`, if the repository still has release channels) publishes every
+`preview/**`, if the repository still has release channels, and other than
+the merge queue's `gh-readonly-queue/**`) publishes every
 product to staging as `<clientKey>--dev--<productKey>`, labelled with the
 branch; in the staging portal a Dev tool's "Switch to branch…" then picks
 the branch (`docs/PUBLISHING.md`, "Dev builds"). Add one more workflow file;
@@ -407,6 +408,7 @@ on:
       - '**'
       - '!main'
       - '!preview/**'
+      - '!gh-readonly-queue/**'
       - '!dependabot/**'
       - '!renovate/**'
   workflow_dispatch:
@@ -426,7 +428,7 @@ jobs:
       bucket: ${{ vars.DEFINITION_BUCKET }}
 ```
 
-Exactly this form: the five branch patterns in this order, quoted, in block
+Exactly this form: the six branch patterns in this order, quoted, in block
 style, no path filter, no tags, no `concurrency` (the called workflow lets a
 newer push cancel the checks but never a publish that has started);
 `workflow_dispatch` may be left out. A repository that also holds screens
@@ -434,7 +436,7 @@ adds `typecheck-command: npm run pdf:typecheck` and
 `test-command: npm run pdf:test` under `with`, as for `pdf-release.yml`.
 Its screens' Dev caller is the UI toolkit's to define; `check-workflows`
 accepts the UI toolkit's `publish-release.yml` called from a file with these
-same five patterns.
+same six patterns.
 
 ### Check it
 
@@ -535,8 +537,10 @@ default branch. When the release workflow runs on `preview/**` it also
 checks `DEFINITION_PREVIEW_PUBLISH_ROLE_ARN`, that `staging-preview-pdfs`
 is limited to `preview/next` (or, with a note, `preview/*`), and that a
 ruleset applies to `preview/next`. With a `publish-dev.yml` caller it checks
-that `staging-dev` allows exactly the branch patterns `*` and `**/*`, and
-notes when `DEFINITION_DEV_PUBLISH_ROLE_ARN` is not set yet.
+that `staging-dev` allows exactly the branch patterns `*` and `**/*`
+(wrong patterns always fail; a missing `staging-dev` is a note while
+`DEFINITION_DEV_PUBLISH_ROLE_ARN` is not set, and a failure once it is), and
+notes when that variable is not set yet.
 
 ## 6. The first release (developer, then maintainer)
 

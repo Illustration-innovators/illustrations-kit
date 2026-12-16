@@ -244,16 +244,19 @@ describe("a Dev build", () => {
     })).toMatch(/assets\/build-source.json is only for a Dev build/);
   });
 
-  it("refuses, in every build, a file path holding --dev-- or --next--", async () => {
+  it("refuses, in a Dev build only, a file path holding --dev-- or --next--", async () => {
     for (const name of ["note--dev--x.typ", "note--next--x.typ"]) {
       const repo = projectCopy(sampleRoot);
       dirs.push(repo);
       writeFileSync(join(repo, "products", sampleKey, "documents", "illustration", name), "// a note\n");
-      for (const channel of [null, "next", "dev"]) {
-        await expect(
-          buildRelease({ repoRoot: repo, productKey: sampleKey, outRoot: temp("paths-out"), sourceRepository: SOURCE_REPOSITORY, sourceCommit: COMMIT, channel, ...(channel === "dev" ? { ref: "refs/heads/x" } : {}) }),
-          `${name} ${channel}`,
-        ).rejects.toThrow(`documents/illustration/${name}: a release file's path may not hold --next-- or --dev--; rename it`);
+      await expect(
+        buildRelease({ repoRoot: repo, productKey: sampleKey, outRoot: temp("paths-out"), sourceRepository: SOURCE_REPOSITORY, sourceCommit: COMMIT, channel: "dev", ref: "refs/heads/x" }),
+        name,
+      ).rejects.toThrow(`documents/illustration/${name}: a release file's path may not hold --next-- or --dev--; rename it`);
+      // Plain and next builds get no new refusal.
+      for (const channel of [null, "next"]) {
+        const built = await buildRelease({ repoRoot: repo, productKey: sampleKey, outRoot: temp("paths-out"), sourceRepository: SOURCE_REPOSITORY, sourceCommit: COMMIT, channel });
+        expect(built.manifest.files.map((f) => f.path), `${name} ${channel}`).toContain(`documents/illustration/${name}`);
       }
     }
   });
@@ -313,10 +316,10 @@ describe("publishing Dev builds", () => {
     writeFileSync(summary, "");
     const second = await twoProducts("fix-rounding", { n: 2, runId: "2002", commit: OTHER_COMMIT });
     const secondLines = await quietly(() => publishCommand(second, ["--bucket", s3.bucket, "--channel", "dev"], actions("refs/heads/fix-rounding", OTHER_COMMIT, summary), s3.aws));
-    expect(secondLines.filter((l) => l === "Same as build 1: nothing new to publish. In the portal, switch to branch fix-rounding.")).toHaveLength(2);
+    expect(secondLines.filter((l) => l === "Same as build 1: nothing new to publish. In the portal, switch to branch fix-rounding and pick build 1.")).toHaveLength(2);
     expect(secondLines.some((l) => l.startsWith("uploaded "))).toBe(false);
     expect(readFileSync(summary, "utf8")).not.toMatch(/Switch to branch/);
-    expect(readFileSync(summary, "utf8")).toMatch(/sample\\-runs: Same as build 1: nothing new to publish\. In the portal, switch to branch fix\\-rounding\.$/m);
+    expect(readFileSync(summary, "utf8")).toMatch(/sample\\-runs: Same as build 1: nothing new to publish\. In the portal, switch to branch fix\\-rounding and pick build 1\.$/m);
     // The first run's release.json is the one kept.
     const key = [...s3.objects.keys()].find((k) => k.endsWith("release.json") && k.includes("sample-runs"))!;
     expect((JSON.parse(s3.objects.get(key)!.body.toString("utf8")) as ReleaseManifest).build?.number).toBe(1);
@@ -355,8 +358,8 @@ describe("publishing Dev builds", () => {
   });
 
   it("writes the messages with the branch escaped", () => {
-    expect(sameAsLine(4, "refs/heads/fix-rounding")).toBe("Same as build 4: nothing new to publish. In the portal, switch to branch fix-rounding.");
-    expect(sameAsLine(null, "refs/heads/x")).toBe("Already published: nothing new to publish. In the portal, switch to branch x.");
+    expect(sameAsLine(4, "refs/heads/fix-rounding")).toBe("Same as build 4: nothing new to publish. In the portal, switch to branch fix-rounding and pick build 4.");
+    expect(sameAsLine(null, "refs/heads/x")).toBe("Already published: nothing new to publish. In the portal, switch to branch x and check the commit it shows.");
     expect(devSummary([])).toBe("");
     expect(devSummary([{ definitionKey: "a--dev--b", releaseId: "0", prefix: "", uploaded: 1, alreadyThere: 0, releaseJson: "uploaded", dev: { ref: "refs/heads/[x](y)" } }])).toMatch(/pick \\\[x\\\]\\\(y\\\)\./);
   });
