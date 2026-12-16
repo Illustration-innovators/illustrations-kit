@@ -24,7 +24,7 @@
 #   permissions: {}
 #   jobs:
 #     dev-release:
-#       if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+#       if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
 #       uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-dev.yml@v<version>
 #       permissions:
 #         contents: read
@@ -41,7 +41,9 @@
 #
 # Until the repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN exists the
 # Dev jobs are skipped and one job says so with a notice; nothing fails, so
-# a repository can add this caller before its Dev role exists.
+# a repository can add this caller before its Dev role exists. A publish
+# whose branch moved on or was deleted (on merge, say) while it ran ends
+# green with a notice and publishes nothing.
 #
 # The jobs run only for a push or a manual run on a branch of the caller's
 # own repository (not a fork) that is not main and not under preview/. A
@@ -105,7 +107,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - run: echo "::notice title=Dev builds not published::The repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN is not set, so this push publishes no Dev build. Create the environment staging-dev and the Dev role first, then set the variable (the kit's docs/PUBLISHING.md, Dev builds)."
+      - run: echo "::notice title=Dev build not published::This workflow passes no dev-role-arn, or the repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN it passes is empty, so no Dev build was checked or published. Create the environment staging-dev and the Dev role first, then set the variable (the kit's docs/PUBLISHING.md, Dev builds)."
 
   test:
     name: Set-up, type check, tests and design mode (Dev)
@@ -193,39 +195,63 @@ jobs:
       cancel-in-progress: false
     steps:
       # The full history, so that origin/<branch> is the branch's head as
-      # fetched now.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # fetched now. A branch deleted after the run started (deleted on
+      # merge, say) cannot be checked out: the next step then ends the job
+      # green, with a notice, instead of failing it.
+      - id: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        continue-on-error: true
         with:
           persist-credentials: false
           fetch-depth: 0
-      # A re-run of an old run, or a run that a later push overtook, must not
-      # publish a release that its branch has moved on from. The ref is not
-      # printed: it may hold characters the logs must not show.
+      # A re-run of an old run, or a run that a later push overtook or whose
+      # branch was deleted, publishes nothing and ends green with a notice:
+      # every later step runs only when this one says publish=true. The ref
+      # is not printed: it may hold characters the logs must not show.
       - name: Stop unless this commit is the head of its branch
+        id: head
+        env:
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
         run: |
           case "$GITHUB_REF" in
             refs/heads/main | refs/heads/preview/*) echo "main and preview/** do not publish Dev builds." >&2; exit 1 ;;
             refs/heads/*) branch="${GITHUB_REF#refs/heads/}" ;;
             *) echo "Only a branch publishes a Dev build; this run is not for a branch." >&2; exit 1 ;;
           esac
-          head="$(git rev-parse --verify "refs/remotes/origin/$branch")"
-          if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "This run is for $GITHUB_SHA, but its branch is now at $head. Not publishing; the run for the branch's head publishes." >&2
-            exit 1
+          if [ "$CHECKOUT_OUTCOME" != "success" ]; then
+            echo "::notice title=Dev build not published::This run's commit could not be checked out, most likely because its branch was deleted after the run started. Nothing was published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+          if ! head="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch")"; then
+            echo "::notice title=Dev build not published::This run's branch no longer exists (deleted, for example on merge). Nothing was published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch's head publishes. Nothing was published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - if: steps.head.outputs.publish == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
       # No install scripts run on a runner that is about to hold AWS
       # credentials.
-      - run: npm ci --ignore-scripts
+      - if: steps.head.outputs.publish == 'true'
+        run: npm ci --ignore-scripts
       # The kit reads the branch from GITHUB_REF and refuses one the Dev
       # rule refuses. Every product is built, changed or not.
       - name: Build the Dev releases from this checkout
+        if: steps.head.outputs.publish == 'true'
         run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print --channel dev
       - name: Check the releases as the publisher does
+        if: steps.head.outputs.publish == 'true'
         run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check --channel dev
       - name: Check the inputs
+        if: steps.head.outputs.publish == 'true'
         env:
           DEV_ROLE_ARN: ${{ inputs.dev-role-arn }}
           AWS_REGION_NAME: ${{ inputs.aws-region }}
@@ -239,12 +265,14 @@ jobs:
             echo "Repository variables not set:$missing" >&2
             exit 1
           fi
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+      - if: steps.head.outputs.publish == 'true'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ inputs.dev-role-arn }}
           aws-region: ${{ inputs.aws-region }}
       # Writes what to do next, or "Same as build N", to the run's summary.
       - name: Publish
+        if: steps.head.outputs.publish == 'true'
         env:
           DEFINITION_BUCKET: ${{ inputs.bucket }}
         run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev

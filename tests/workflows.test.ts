@@ -61,11 +61,22 @@ const DEV_RUNS: readonly string[] = [
     '  refs/heads/*) branch="${GITHUB_REF#refs/heads/}" ;;',
     '  *) echo "Only a branch publishes a Dev build; this run is not for a branch." >&2; exit 1 ;;',
     "esac",
-    'head="$(git rev-parse --verify "refs/remotes/origin/$branch")"',
-    'if [ "$head" != "$GITHUB_SHA" ]; then',
-    '  echo "This run is for $GITHUB_SHA, but its branch is now at $head. Not publishing; the run for the branch\'s head publishes." >&2',
-    "  exit 1",
+    'if [ "$CHECKOUT_OUTCOME" != "success" ]; then',
+    '  echo "::notice title=Dev build not published::This run\'s commit could not be checked out, most likely because its branch was deleted after the run started. Nothing was published."',
+    '  echo "publish=false" >> "$GITHUB_OUTPUT"',
+    "  exit 0",
     "fi",
+    'if ! head="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch")"; then',
+    '  echo "::notice title=Dev build not published::This run\'s branch no longer exists (deleted, for example on merge). Nothing was published."',
+    '  echo "publish=false" >> "$GITHUB_OUTPUT"',
+    "  exit 0",
+    "fi",
+    'if [ "$head" != "$GITHUB_SHA" ]; then',
+    '  echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch\'s head publishes. Nothing was published."',
+    '  echo "publish=false" >> "$GITHUB_OUTPUT"',
+    "  exit 0",
+    "fi",
+    'echo "publish=true" >> "$GITHUB_OUTPUT"',
   ].join("\n"),
   "npm ci --ignore-scripts",
   'npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print --channel dev',
@@ -82,7 +93,7 @@ const DEV_RUNS: readonly string[] = [
   ].join("\n"),
   'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev',
 ];
-const DEV_ENV: readonly string[] = ["DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+const DEV_ENV: readonly string[] = ["CHECKOUT_OUTCOME", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
 
 /** The same for the job that publishes the kit to npm. */
 const NPM_RUNS: readonly string[] = [
@@ -577,7 +588,7 @@ describe("the Dev publish workflow", () => {
     expect(notSetUp.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && inputs.dev-role-arn == ''");
     expect(notSetUp.permissions).toStrictEqual({ contents: "read" });
     expect(notSetUp.steps).toHaveLength(1);
-    expect(notSetUp.steps[0]!.run).toMatch(/^echo "::notice title=Dev builds not published::The repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN is not set, so this push publishes no Dev build\./);
+    expect(notSetUp.steps[0]!.run).toMatch(/^echo "::notice title=Dev build not published::This workflow passes no dev-role-arn, or the repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN it passes is empty, so no Dev build was checked or published\./);
     expect(notSetUp.steps[0]!.run).not.toMatch(/exit/);
   });
 
@@ -639,21 +650,50 @@ describe("the Dev publish workflow", () => {
     }
   });
 
-  it("publishes only from the head of its branch, and prints no ref", () => {
-    const head = DEV_RUNS[0]!;
-    expect(runScript(head, { GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@work" }).status).toBe(0);
-    expect(runScript(head, { GITHUB_REF: "refs/heads/feature/Äpfel", GITHUB_SHA: "@work" }).status).toBe(0);
-    const behind = runScript(head, { GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@main" });
-    expect(behind).toMatchObject({ status: 1, stderr: expect.stringMatching(/^This run is for [a-f0-9]{40}, but its branch is now at [a-f0-9]{40}\. Not publishing; the run for the branch's head publishes\.$/m) });
-    expect(behind.stderr).not.toContain("fix-rounding");
-    expect(runScript(head, { GITHUB_REF: "refs/heads/main", GITHUB_SHA: "@main" })).toMatchObject({ status: 1, stderr: "main and preview/** do not publish Dev builds.\n" });
-    expect(runScript(head, { GITHUB_REF: "refs/heads/preview/next", GITHUB_SHA: "@work" }).status).toBe(1);
-    for (const ref of ["refs/tags/v1", "refs/pull/1/merge", ""]) expect(runScript(head, { GITHUB_REF: ref, GITHUB_SHA: "@work" }), ref).toMatchObject({ status: 1, stderr: "Only a branch publishes a Dev build; this run is not for a branch.\n" });
-    // A branch that is not on the remote, and one whose name holds a bidi control.
-    expect(runScript(head, { GITHUB_REF: "refs/heads/gone", GITHUB_SHA: "@work" }).status).not.toBe(0);
-    const bidi = runScript(head, { GITHUB_REF: "refs/heads/a\u202Eb", GITHUB_SHA: "@work" });
-    expect(bidi.status).not.toBe(0);
+  /** The head check in a real repository: its exit status, what it
+   *  printed and the publish output it wrote. */
+  const head = (env: Record<string, string>) => {
+    const out = join(mkdtempSync(join(tmpdir(), "illustrations-dev-output-")), "output");
+    writeFileSync(out, "");
+    try {
+      const r = runScript(DEV_RUNS[0]!, { CHECKOUT_OUTCOME: "success", GITHUB_OUTPUT: out, ...env });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr, output: readFileSync(out, "utf8") };
+    } finally {
+      rmSync(join(out, ".."), { recursive: true, force: true });
+    }
+  };
+
+  it("publishes from the head of its branch, ends green with a notice when the branch moved on, was deleted or could not be checked out, and prints no ref", () => {
+    expect(head({ GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@work" })).toMatchObject({ status: 0, stdout: "", output: "publish=true\n" });
+    expect(head({ GITHUB_REF: "refs/heads/feature/Äpfel", GITHUB_SHA: "@work" })).toMatchObject({ status: 0, output: "publish=true\n" });
+    // Moved on.
+    const behind = head({ GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@main" });
+    expect(behind).toMatchObject({ status: 0, output: "publish=false\n", stdout: expect.stringMatching(/^::notice title=Dev build not published::This run is for [a-f0-9]{40}, but its branch is now at [a-f0-9]{40}; the run for the branch's head publishes\. Nothing was published\.$/m) });
+    expect(behind.stdout + behind.stderr).not.toContain("fix-rounding");
+    // Deleted before the check, and deleted before the checkout.
+    expect(head({ GITHUB_REF: "refs/heads/gone", GITHUB_SHA: "@work" })).toMatchObject({ status: 0, output: "publish=false\n", stdout: expect.stringMatching(/This run's branch no longer exists \(deleted, for example on merge\)\. Nothing was published\./) });
+    for (const outcome of ["failure", "cancelled", ""]) {
+      expect(head({ GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@work", CHECKOUT_OUTCOME: outcome }), outcome).toMatchObject({ status: 0, output: "publish=false\n", stdout: expect.stringMatching(/could not be checked out, most likely because its branch was deleted/) });
+    }
+    const bidi = head({ GITHUB_REF: "refs/heads/a\u202Eb", GITHUB_SHA: "@work" });
+    expect(bidi).toMatchObject({ status: 0, output: "publish=false\n" });
     expect(bidi.stderr + bidi.stdout).not.toContain("\u202E");
+    // main, preview and anything that is not a branch still fail, and publish nothing.
+    expect(head({ GITHUB_REF: "refs/heads/main", GITHUB_SHA: "@main" })).toMatchObject({ status: 1, stderr: "main and preview/** do not publish Dev builds.\n", output: "" });
+    expect(head({ GITHUB_REF: "refs/heads/preview/next", GITHUB_SHA: "@work" })).toMatchObject({ status: 1, output: "" });
+    for (const ref of ["refs/tags/v1", "refs/pull/1/merge", ""]) expect(head({ GITHUB_REF: ref, GITHUB_SHA: "@work" }), ref).toMatchObject({ status: 1, stderr: "Only a branch publishes a Dev build; this run is not for a branch.\n", output: "" });
+  });
+
+  it("runs no later step, credentials included, unless the head check said publish=true", () => {
+    const s = publish.steps as (Step & { id?: string; if?: string; "continue-on-error"?: boolean })[];
+    const checkout = s.findIndex((x) => x.uses?.startsWith("actions/checkout@"));
+    const check = s.findIndex((x) => normalizeRun(x.run ?? "") === DEV_RUNS[0]);
+    expect(s[checkout]).toMatchObject({ id: "checkout", "continue-on-error": true });
+    expect(s[check]).toMatchObject({ id: "head", env: { CHECKOUT_OUTCOME: "${{ steps.checkout.outcome }}" } });
+    expect(s[check]!.if).toBeUndefined();
+    expect(check).toBe(checkout + 1);
+    for (const later of s.slice(check + 1)) expect(later.if, later.name ?? later.uses ?? later.run).toBe("steps.head.outputs.publish == 'true'");
+    expect(s.filter((x) => x["continue-on-error"] !== undefined)).toHaveLength(1);
   });
 
   it("requires the Dev role, the region and the bucket before taking credentials", () => {
@@ -1265,7 +1305,7 @@ on:
 permissions: {}
 jobs:
   dev-release:
-    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
     uses: ${CALL}/publish-dev.yml@v${version}
     permissions:
       contents: read
@@ -1337,7 +1377,8 @@ describe("a client repository's Dev caller", () => {
     expect(withDev((t) => t.replace("  dev-release:", "  release:")).join("\n")).toMatch(/must have one job, named dev-release/);
     expect(withDev((t) => t.replace("@v1.2.3", "@v1.2.2")).join("\n")).toMatch(/calls publish-dev\.yml at "v1\.2\.2", but the installed kit is v1\.2\.3/);
     expect(withDev((t) => t.replace("      id-token: write\n", "")).join("\n")).toMatch(/must have permissions exactly/);
-    expect(withDev((t) => t.replace("    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'\n", "")).join("\n")).toMatch(/must have if exactly/);
+    expect(withDev((t) => t.replace("    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')\n", "")).join("\n")).toMatch(/must have if exactly/);
+    expect(withDev((t) => t.replace(" && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')", "")).join("\n")).toMatch(/must have if exactly/);
     expect(withDev((t) => t.replace("permissions: {}\n", "permissions: {}\nconcurrency:\n  group: dev\n")).join("\n")).toMatch(/may not have "concurrency"/);
   });
 
@@ -1377,7 +1418,7 @@ permissions:
   contents: read
 jobs:
   dev-illustration:
-    if: vars.ILLUSTRATA_PUBLISH_ENABLED == 'true'
+    if: vars.ILLUSTRATA_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
     uses: ${UI_CALL}/publish-release.yml@v0.8.0
     permissions:
       contents: read

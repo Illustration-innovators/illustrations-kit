@@ -300,10 +300,10 @@ describe("publishing Dev builds", () => {
     const firstLines = await quietly(() => publishCommand(first, ["--bucket", s3.bucket, "--channel", "dev"], actions("refs/heads/fix-rounding", COMMIT, summary), s3.aws));
     expect(firstLines[0]).toBe("Channel: dev, names <clientKey>--dev--<productKey> for branch fix-rounding (branch fix-rounding)");
     expect(firstLines.filter((l) => l.startsWith("uploaded  release.json"))).toHaveLength(2);
-    expect(firstLines).toContain(`Nothing was registered or activated. In the staging portal, open the client's Dev tool, press "Switch to branch…" and pick fix-rounding.`);
+    expect(firstLines).toContain(`Nothing was registered or activated. In the staging portal, open the Dev tool, or the Dev product when the client has no screens here, press "Switch to branch…" and pick fix-rounding.`);
     expect(readFileSync(summary, "utf8")).toBe(
       [
-        'In the staging portal, open the client\'s Dev tool, press "Switch to branch…" and pick fix\\-rounding.',
+        'In the staging portal, open the Dev tool, or the Dev product when the client has no screens here, press "Switch to branch…" and pick fix\\-rounding.',
         "",
         "- sample\\-client\\-\\-dev\\-\\-sample\\-one: new release",
         "- sample\\-client\\-\\-dev\\-\\-sample\\-runs: new release",

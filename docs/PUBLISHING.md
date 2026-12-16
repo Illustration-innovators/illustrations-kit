@@ -266,12 +266,14 @@ in progress can be tried in the portal before it is merged.
    builds and publishes every product, changed or not, as
    `<clientKey>--dev--<productKey>` (for example `acme--dev--myga`). That
    takes a few minutes; the run's summary then says: `In the staging
-   portal, open the client's Dev tool, press "Switch to branch…" and pick
-   <branch>.`
-3. **Switch.** In the staging portal, open the client's Dev tool, press
-   "Switch to branch…" and pick the branch. Its screens and PDF products
-   move to that branch's builds together. Push again and use "Update to
-   newest build of `<branch>`".
+   portal, open the Dev tool, or the Dev product when the client has no
+   screens here, press "Switch to branch…" and pick <branch>.`
+3. **Switch.** In the staging portal, open the client's Dev tool (or, for a
+   client with PDF products only and no screens here, the Dev product),
+   press "Switch to branch…" and pick the branch. A Dev tool's screens and
+   PDF products move to that branch's builds together. Push again and use
+   "Update to newest build of `<branch>`". A Dev tool may be shared: after
+   checking a hotfix on one, switch it back to the branch it was on.
 4. **Release.** When the client approves, merge the branch into `main`.
    `main`'s release workflow publishes the plain names as always, and staff
    take that build through staging to production. A Dev build never reaches
@@ -282,6 +284,11 @@ in progress can be tried in the portal before it is merged.
 | `main` | `acme--myga` | `staging-candidates` (`main`) | `DEFINITION_PUBLISH_ROLE_ARN` |
 | any other branch, `fix-rounding` | `acme--dev--myga` for `fix-rounding` | `staging-dev` (`*`, `**/*`, branches only) | `DEFINITION_DEV_PUBLISH_ROLE_ARN` |
 | a tag, a pull request, a fork | nothing | | |
+
+No Dev build is made for `main`, `preview/**`, `gh-readonly-queue/**` (the
+merge queue), `dependabot/**` or `renovate/**`, nor on a manual run from
+`main` or a preview branch. A branch cut before the Dev workflow was merged
+has no Dev workflow yet: merge `main` into it first.
 
 - **One name, one release per branch.** Every branch publishes under the
   same Dev name; which branch a release is for is inside it. A Dev release
@@ -322,13 +329,20 @@ in progress can be tried in the portal before it is merged.
 - **Commit titles.** A Dev build's summary (its commit title) drops those
   same characters instead of failing, so an emoji or a pasted direction mark
   in a title is harmless.
+- **Overtaken or deleted.** A publish whose branch moved on, or was
+  deleted (for example on merge) while the run waited or worked, also if it
+  disappears before the commit is checked out, ends green with the notice
+  "Dev build not published" and publishes nothing; no step with credentials
+  runs. The run for the branch's newest commit publishes.
 - **A newer push.** It cancels the older run's checks and build. A publish
   that has started is never cancelled; publishes are queued per branch, so
   an older build never lands after a newer one (a waiting publish may be
   replaced by a newer one). A run whose commit is no longer its branch's head publishes nothing.
 - **Not set up yet.** Until the repository variable
   `DEFINITION_DEV_PUBLISH_ROLE_ARN` exists, each push only shows the notice
-  "Dev builds not published"; nothing fails. Create the environment
+  "Dev build not published" (the caller passes no `dev-role-arn`, or the
+  variable it passes is empty), and nothing is checked or published;
+  nothing fails. Create the environment
   `staging-dev` first (`docs/CLIENT_REPO_SETUP.md`, step 3), then the Dev
   role, then the variable.
 - **Kept apart.** The Dev role trusts only `staging-dev`, and may write

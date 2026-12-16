@@ -18,7 +18,11 @@
     `dependabot/**` and `renovate/**`, with no
     path filter, and by hand. Environment `staging-dev`, role variable
     `DEFINITION_DEV_PUBLISH_ROLE_ARN`; without the variable it shows a
-    notice and publishes nothing, so the caller can be merged first. Tags,
+    notice and publishes nothing, so the caller can be merged first. A
+    publish whose branch moved on or was deleted (also before checkout)
+    ends green with a notice and runs no step with credentials. The
+    documented caller's `if` also skips manual runs on `main` and
+    `preview/**`. Tags,
     pull requests and forks never publish. A newer push cancels the checks
     and build, never a publish that has started. `publish-release.yml` is
     unchanged.

@@ -358,7 +358,7 @@ on:
 permissions: {}
 jobs:
   dev-release:
-    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
     uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-dev.yml@${version}
     permissions:
       contents: read

@@ -417,7 +417,7 @@ permissions: {}
 
 jobs:
   dev-release:
-    if: vars.DEFINITION_PUBLISH_ENABLED == 'true'
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
     uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-dev.yml@v<version>
     permissions:
       contents: read
@@ -428,7 +428,9 @@ jobs:
       bucket: ${{ vars.DEFINITION_BUCKET }}
 ```
 
-Exactly this form: the six branch patterns in this order, quoted, in block
+Exactly this form: the job's `if` as shown (a manual run on `main` or a
+preview branch then starts nothing; the called workflow refuses them too),
+the six branch patterns in this order, quoted, in block
 style, no path filter, no tags, no `concurrency` (the called workflow lets a
 newer push cancel the checks but never a publish that has started);
 `workflow_dispatch` may be left out. A repository that also holds screens
@@ -437,6 +439,10 @@ adds `typecheck-command: npm run pdf:typecheck` and
 Its screens' Dev caller is the UI toolkit's to define; `check-workflows`
 accepts the UI toolkit's `publish-release.yml` called from a file with these
 same six patterns.
+
+No Dev build is made for `main`, `preview/**`, `gh-readonly-queue/**`,
+`dependabot/**` or `renovate/**`. A branch cut before this file was merged
+has no Dev workflow: merge `main` into it first.
 
 ### Check it
 

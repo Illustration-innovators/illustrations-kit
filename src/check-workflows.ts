@@ -349,7 +349,9 @@ const CALLERS: readonly CallerForm[] = [
     top: { permissions: {} },
     optional: {},
     body: {
-      if: "vars.DEFINITION_PUBLISH_ENABLED == 'true'",
+      // The Dev caller's condition also keeps a manual run on main or a
+      // preview branch from starting (the called workflow refuses them too).
+      if: "vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')",
       permissions: { contents: "read", "id-token": "write" },
     },
   },
