@@ -55,8 +55,8 @@
 # A newer push to the same branch cancels this run's checks and build (the
 # test job), never a publish that has started: the publish job waits for
 # the one before it. The publish job builds its own release from its own
-# checkout of the commit, installed with install scripts off, refuses unless
-# its commit is still the head of its branch, and checks everything before
+# checkout of the commit, installed with install scripts off, publishes only
+# if its commit is still the head of its branch, and checks everything before
 # the step that assumes the role. As in publish-release.yml its
 # id-token: write covers every one of its steps, which is why the kit's
 # tests allow it only the run lines it has. Its environment, staging-dev,
@@ -194,39 +194,44 @@ jobs:
       group: illustrations-kit-dev-publish-${{ github.ref }}
       cancel-in-progress: false
     steps:
-      # The full history, so that origin/<branch> is the branch's head as
-      # fetched now. A branch deleted after the run started (deleted on
-      # merge, say) cannot be checked out: the next step then ends the job
-      # green, with a notice, instead of failing it.
-      - id: checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        continue-on-error: true
-        with:
-          persist-credentials: false
-          fetch-depth: 0
       # A re-run of an old run, or a run that a later push overtook or whose
-      # branch was deleted, publishes nothing and ends green with a notice:
-      # every later step runs only when this one says publish=true. The ref
-      # is not printed: it may hold characters the logs must not show.
+      # branch was deleted (on merge, say), publishes nothing and ends green
+      # with a notice. The branch's head is asked of GitHub before anything
+      # is checked out, so the answer is the branch as it is now, not as
+      # the checkout fetched it. The repository is read first, so that a
+      # 404 for the branch means the branch is gone and not that the token
+      # cannot see the repository. Any other failure fails the job. Every
+      # later step runs only when this one says publish=true. No repository
+      # code runs here, and the branch is never printed: it may hold
+      # characters the logs must not show.
       - name: Stop unless this commit is the head of its branch
         id: head
         env:
-          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_REF" in
             refs/heads/main | refs/heads/preview/*) echo "main and preview/** do not publish Dev builds." >&2; exit 1 ;;
             refs/heads/*) branch="${GITHUB_REF#refs/heads/}" ;;
             *) echo "Only a branch publishes a Dev build; this run is not for a branch." >&2; exit 1 ;;
           esac
-          if [ "$CHECKOUT_OUTCOME" != "success" ]; then
-            echo "::notice title=Dev build not published::This run's commit could not be checked out, most likely because its branch was deleted after the run started. Nothing was published."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          if ! gh api "repos/$GITHUB_REPOSITORY" --jq .id > /dev/null; then
+            echo "GitHub did not answer for this repository, so whether the branch still exists is unknown. Not publishing." >&2
+            exit 1
           fi
-          if ! head="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch")"; then
+          encoded="$(jq -rn --arg b "$branch" '$b | @uri | gsub("%2F"; "/")')"
+          errors="$(mktemp)"
+          if head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq .object.sha 2> "$errors")"; then
+            if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "GitHub's answer for the branch is not a commit. Not publishing." >&2
+              exit 1
+            fi
+          elif grep -q "(HTTP 404)" "$errors"; then
             echo "::notice title=Dev build not published::This run's branch no longer exists (deleted, for example on merge). Nothing was published."
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
+          else
+            echo "GitHub did not answer for the branch (not a 404), so whether it moved on is unknown. Not publishing." >&2
+            exit 1
           fi
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch's head publishes. Nothing was published."
@@ -234,6 +239,12 @@ jobs:
             exit 0
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
+      # The run's commit only: the build reads HEAD, the working tree and
+      # the commit's message, never other history.
+      - if: steps.head.outputs.publish == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - if: steps.head.outputs.publish == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

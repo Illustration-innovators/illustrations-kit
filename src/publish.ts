@@ -684,7 +684,7 @@ export function sameAsLine(build: number | null, ref: string, show: (branch: str
 
 /** What to do after a new Dev release, with the branch written by `show`. */
 export function switchLine(ref: string, show: (branch: string) => string = escapeRefused): string {
-  return `In the staging portal, open the Dev tool, or the Dev product when the client has no screens here, press "Switch to branch…" and pick ${show(devBranchOf(ref))}.`;
+  return `In the staging portal, open the client's Dev tool and press "Switch to branch…", or, for a client with PDF products only, open the Dev product and press "Change release", then pick ${show(devBranchOf(ref))}.`;
 }
 
 /** The run summary's Markdown for a Dev publish: what to do next when any

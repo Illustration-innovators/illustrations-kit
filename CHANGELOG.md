@@ -19,8 +19,9 @@
     path filter, and by hand. Environment `staging-dev`, role variable
     `DEFINITION_DEV_PUBLISH_ROLE_ARN`; without the variable it shows a
     notice and publishes nothing, so the caller can be merged first. A
-    publish whose branch moved on or was deleted (also before checkout)
-    ends green with a notice and runs no step with credentials. The
+    publish whose branch moved on or was deleted ends green with a notice
+    and runs no step with credentials: it asks GitHub for the branch's head
+    before checking anything out. The
     documented caller's `if` also skips manual runs on `main` and
     `preview/**`. Tags,
     pull requests and forks never publish. A newer push cancels the checks
@@ -46,6 +47,11 @@
     `--next--`; plain and `next` builds get no new refusal.
   - `doctor --online`: a missing `staging-dev` is a note until the Dev role
     variable is set, then a failure; wrong patterns always fail.
+
+  Known follow-up, unchanged here: `publish-release.yml`'s head check
+  (main and `preview/**`) compares against what its own full-history
+  checkout fetched, so it may not stop a run that was overtaken. Write-once
+  storage and manual activation in the portal make that harmless today.
 
   Portal first: staging must know the `dev` channel (its known channels,
   and a `source` rule for `dev` that accepts `refs/heads/<branch>` by the

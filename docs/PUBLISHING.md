@@ -266,12 +266,13 @@ in progress can be tried in the portal before it is merged.
    builds and publishes every product, changed or not, as
    `<clientKey>--dev--<productKey>` (for example `acme--dev--myga`). That
    takes a few minutes; the run's summary then says: `In the staging
-   portal, open the Dev tool, or the Dev product when the client has no
-   screens here, press "Switch to branch…" and pick <branch>.`
-3. **Switch.** In the staging portal, open the client's Dev tool (or, for a
-   client with PDF products only and no screens here, the Dev product),
-   press "Switch to branch…" and pick the branch. A Dev tool's screens and
-   PDF products move to that branch's builds together. Push again and use
+   portal, open the client's Dev tool and press "Switch to branch…", or,
+   for a client with PDF products only, open the Dev product and press
+   "Change release", then pick <branch>.`
+3. **Switch.** In the staging portal, open the client's Dev tool and press
+   "Switch to branch…", or, for a client with PDF products only, open the
+   Dev product and press "Change release", then pick the branch. A Dev
+   tool's screens and PDF products move to that branch's builds together. Push again and use
    "Update to newest build of `<branch>`". A Dev tool may be shared: after
    checking a hotfix on one, switch it back to the branch it was on.
 4. **Release.** When the client approves, merge the branch into `main`.
@@ -329,11 +330,14 @@ has no Dev workflow yet: merge `main` into it first.
 - **Commit titles.** A Dev build's summary (its commit title) drops those
   same characters instead of failing, so an emoji or a pasted direction mark
   in a title is harmless.
-- **Overtaken or deleted.** A publish whose branch moved on, or was
-  deleted (for example on merge) while the run waited or worked, also if it
-  disappears before the commit is checked out, ends green with the notice
-  "Dev build not published" and publishes nothing; no step with credentials
-  runs. The run for the branch's newest commit publishes.
+- **Overtaken or deleted.** Before it checks anything out, the publish job
+  asks GitHub for the branch's head (reading the repository first, so a
+  404 for the branch means the branch is gone, not that access is
+  missing). If the branch was deleted (for example on merge) or has moved
+  on to another commit, the job ends green with the notice "Dev build not
+  published" and publishes nothing; no later step, and none with
+  credentials, runs. The run for the branch's newest commit publishes. Any
+  other answer from GitHub fails the job.
 - **A newer push.** It cancels the older run's checks and build. A publish
   that has started is never cancelled; publishes are queued per branch, so
   an older build never lands after a newer one (a waiting publish may be

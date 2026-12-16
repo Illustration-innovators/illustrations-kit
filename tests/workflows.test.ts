@@ -61,15 +61,24 @@ const DEV_RUNS: readonly string[] = [
     '  refs/heads/*) branch="${GITHUB_REF#refs/heads/}" ;;',
     '  *) echo "Only a branch publishes a Dev build; this run is not for a branch." >&2; exit 1 ;;',
     "esac",
-    'if [ "$CHECKOUT_OUTCOME" != "success" ]; then',
-    '  echo "::notice title=Dev build not published::This run\'s commit could not be checked out, most likely because its branch was deleted after the run started. Nothing was published."',
-    '  echo "publish=false" >> "$GITHUB_OUTPUT"',
-    "  exit 0",
+    'if ! gh api "repos/$GITHUB_REPOSITORY" --jq .id > /dev/null; then',
+    '  echo "GitHub did not answer for this repository, so whether the branch still exists is unknown. Not publishing." >&2',
+    "  exit 1",
     "fi",
-    'if ! head="$(git rev-parse --verify --quiet "refs/remotes/origin/$branch")"; then',
+    'encoded="$(jq -rn --arg b "$branch" \'$b | @uri | gsub("%2F"; "/")\')"',
+    'errors="$(mktemp)"',
+    'if head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq .object.sha 2> "$errors")"; then',
+    '  if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then',
+    '    echo "GitHub\'s answer for the branch is not a commit. Not publishing." >&2',
+    "    exit 1",
+    "  fi",
+    'elif grep -q "(HTTP 404)" "$errors"; then',
     '  echo "::notice title=Dev build not published::This run\'s branch no longer exists (deleted, for example on merge). Nothing was published."',
     '  echo "publish=false" >> "$GITHUB_OUTPUT"',
     "  exit 0",
+    "else",
+    '  echo "GitHub did not answer for the branch (not a 404), so whether it moved on is unknown. Not publishing." >&2',
+    "  exit 1",
     "fi",
     'if [ "$head" != "$GITHUB_SHA" ]; then',
     '  echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch\'s head publishes. Nothing was published."',
@@ -93,7 +102,7 @@ const DEV_RUNS: readonly string[] = [
   ].join("\n"),
   'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev',
 ];
-const DEV_ENV: readonly string[] = ["CHECKOUT_OUTCOME", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+const DEV_ENV: readonly string[] = ["GH_TOKEN", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
 
 /** The same for the job that publishes the kit to npm. */
 const NPM_RUNS: readonly string[] = [
@@ -609,11 +618,13 @@ describe("the Dev publish workflow", () => {
     expect(publish.steps.find((s) => s.uses?.startsWith("actions/setup-node@"))?.with).toStrictEqual({ "node-version-file": ".nvmrc" });
   });
 
-  it("checks out, stops unless at its branch's head, installs without scripts, builds and checks its own releases, and only then takes credentials", () => {
+  it("asks for its branch's head first, then checks out, installs without scripts, builds and checks its own releases, and only then takes credentials", () => {
     const s = publish.steps;
     const checkout = indexOf(s, (x) => x.uses?.startsWith("actions/checkout@") ?? false);
-    const order = [checkout, ...DEV_RUNS.slice(0, 5).map((run) => indexOf(s, (x) => normalizeRun(x.run ?? "") === run)), indexOf(s, (x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@") ?? false), indexOf(s, (x) => x.run === DEV_RUNS[5])];
-    expect(s[checkout]?.with).toMatchObject({ "persist-credentials": false, "fetch-depth": 0 });
+    const order = [...DEV_RUNS.slice(0, 1).map((run) => indexOf(s, (x) => normalizeRun(x.run ?? "") === run)), checkout, ...DEV_RUNS.slice(1, 5).map((run) => indexOf(s, (x) => normalizeRun(x.run ?? "") === run)), indexOf(s, (x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@") ?? false), indexOf(s, (x) => x.run === DEV_RUNS[5])];
+    expect(order[0]).toBe(0);
+    // Only the commit: the build reads HEAD, the tree and the commit's message.
+    expect(s[checkout]?.with).toStrictEqual({ "persist-credentials": false });
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toStrictEqual(order);
     expect(order.at(-1)).toBe(s.length - 1);
@@ -650,50 +661,109 @@ describe("the Dev publish workflow", () => {
     }
   });
 
-  /** The head check in a real repository: its exit status, what it
-   *  printed and the publish output it wrote. */
-  const head = (env: Record<string, string>) => {
-    const out = join(mkdtempSync(join(tmpdir(), "illustrations-dev-output-")), "output");
-    writeFileSync(out, "");
+  /** The head check with a stand-in gh: `repo` answers the repository
+   *  call (ok, or an HTTP status), `ref` the branch call (a commit, an
+   *  HTTP status, or "empty"/"malformed"). Returns the exit status, what it
+   *  printed, the publish output and the paths gh was asked for. */
+  const head = (env: Record<string, string>, repo = "ok", ref = "@sha") => {
+    const dir = mkdtempSync(join(tmpdir(), "illustrations-dev-gh-"));
     try {
-      const r = runScript(DEV_RUNS[0]!, { CHECKOUT_OUTCOME: "success", GITHUB_OUTPUT: out, ...env });
-      return { status: r.status, stdout: r.stdout, stderr: r.stderr, output: readFileSync(out, "utf8") };
+      const out = join(dir, "output");
+      const calls = join(dir, "calls");
+      writeFileSync(out, "");
+      writeFileSync(calls, "");
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "gh"),
+        [
+          "#!/bin/bash",
+          'printf "%s\\n" "$2" >> "$FAKE_CALLS"',
+          '[ "$GH_TOKEN" = "a-token" ] || { echo "gh: no token" >&2; exit 4; }',
+          'answer() { case "$1" in',
+          '  ok) echo 12345 ;;',
+          '  empty) ;;',
+          '  malformed) echo "not a commit" ;;',
+          '  [0-9][0-9][0-9]) echo "{\\"message\\":\\"x\\"}"; echo "gh: Failed (HTTP $1)" >&2; exit 1 ;;',
+          '  *) echo "$1" ;;',
+          "esac; }",
+          'case "$2" in',
+          '  */git/ref/heads/*) answer "$FAKE_REF" ;;',
+          '  *) answer "$FAKE_REPO" ;;',
+          "esac",
+        ].join("\n") + "\n",
+        { mode: 0o755 },
+      );
+      const sha = "a".repeat(40);
+      const resolved = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v === "@sha" ? sha : v === "@other" ? "b".repeat(40) : v]));
+      const r = spawnSync("bash", ["-eo", "pipefail", "-c", DEV_RUNS[0]!], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { PATH: `${bin}:${process.env.PATH ?? ""}`, GH_TOKEN: "a-token", GITHUB_REPOSITORY: "sample-org/sample-illustrations", GITHUB_SHA: sha, GITHUB_OUTPUT: out, FAKE_CALLS: calls, FAKE_REPO: repo, FAKE_REF: ref === "@sha" ? sha : ref === "@other" ? "b".repeat(40) : ref, ...resolved },
+      });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr, output: readFileSync(out, "utf8"), calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
     } finally {
-      rmSync(join(out, ".."), { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
     }
   };
+  const fix = { GITHUB_REF: "refs/heads/fix-rounding" };
 
-  it("publishes from the head of its branch, ends green with a notice when the branch moved on, was deleted or could not be checked out, and prints no ref", () => {
-    expect(head({ GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@work" })).toMatchObject({ status: 0, stdout: "", output: "publish=true\n" });
-    expect(head({ GITHUB_REF: "refs/heads/feature/Äpfel", GITHUB_SHA: "@work" })).toMatchObject({ status: 0, output: "publish=true\n" });
-    // Moved on.
-    const behind = head({ GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@main" });
-    expect(behind).toMatchObject({ status: 0, output: "publish=false\n", stdout: expect.stringMatching(/^::notice title=Dev build not published::This run is for [a-f0-9]{40}, but its branch is now at [a-f0-9]{40}; the run for the branch's head publishes\. Nothing was published\.$/m) });
-    expect(behind.stdout + behind.stderr).not.toContain("fix-rounding");
-    // Deleted before the check, and deleted before the checkout.
-    expect(head({ GITHUB_REF: "refs/heads/gone", GITHUB_SHA: "@work" })).toMatchObject({ status: 0, output: "publish=false\n", stdout: expect.stringMatching(/This run's branch no longer exists \(deleted, for example on merge\)\. Nothing was published\./) });
-    for (const outcome of ["failure", "cancelled", ""]) {
-      expect(head({ GITHUB_REF: "refs/heads/fix-rounding", GITHUB_SHA: "@work", CHECKOUT_OUTCOME: outcome }), outcome).toMatchObject({ status: 0, output: "publish=false\n", stdout: expect.stringMatching(/could not be checked out, most likely because its branch was deleted/) });
+  it("publishes when GitHub says the branch is at the run's commit, asking for the repository first and the branch by its encoded name", () => {
+    expect(head(fix)).toStrictEqual({ status: 0, stdout: "", stderr: "", output: "publish=true\n", calls: ["repos/sample-org/sample-illustrations", "repos/sample-org/sample-illustrations/git/ref/heads/fix-rounding"] });
+    for (const [branch, encoded] of [
+      ["feature/Äpfel", "feature/%C3%84pfel"],
+      ["fix#2", "fix%232"],
+      ["100%-done", "100%25-done"],
+      ["team/a/b", "team/a/b"],
+    ]) {
+      const r = head({ GITHUB_REF: `refs/heads/${branch}` });
+      expect(r, branch).toMatchObject({ status: 0, output: "publish=true\n" });
+      expect(r.calls[1], branch).toBe(`repos/sample-org/sample-illustrations/git/ref/heads/${encoded}`);
     }
-    const bidi = head({ GITHUB_REF: "refs/heads/a\u202Eb", GITHUB_SHA: "@work" });
-    expect(bidi).toMatchObject({ status: 0, output: "publish=false\n" });
-    expect(bidi.stderr + bidi.stdout).not.toContain("\u202E");
-    // main, preview and anything that is not a branch still fail, and publish nothing.
-    expect(head({ GITHUB_REF: "refs/heads/main", GITHUB_SHA: "@main" })).toMatchObject({ status: 1, stderr: "main and preview/** do not publish Dev builds.\n", output: "" });
-    expect(head({ GITHUB_REF: "refs/heads/preview/next", GITHUB_SHA: "@work" })).toMatchObject({ status: 1, output: "" });
-    for (const ref of ["refs/tags/v1", "refs/pull/1/merge", ""]) expect(head({ GITHUB_REF: ref, GITHUB_SHA: "@work" }), ref).toMatchObject({ status: 1, stderr: "Only a branch publishes a Dev build; this run is not for a branch.\n", output: "" });
   });
 
-  it("runs no later step, credentials included, unless the head check said publish=true", () => {
+  it("ends green with a notice, publishing nothing, when the branch moved on or is gone, and prints no branch", () => {
+    const moved = head(fix, "ok", "@other");
+    expect(moved).toMatchObject({ status: 0, output: "publish=false\n", stdout: `::notice title=Dev build not published::This run is for ${"a".repeat(40)}, but its branch is now at ${"b".repeat(40)}; the run for the branch's head publishes. Nothing was published.\n` });
+    const gone = head(fix, "ok", "404");
+    expect(gone).toMatchObject({ status: 0, output: "publish=false\n", stdout: "::notice title=Dev build not published::This run's branch no longer exists (deleted, for example on merge). Nothing was published.\n" });
+    for (const r of [moved, gone]) expect(r.stdout + r.stderr).not.toContain("fix-rounding");
+    const bidi = head({ GITHUB_REF: "refs/heads/a\u202Eb" }, "ok", "404");
+    expect(bidi).toMatchObject({ status: 0, output: "publish=false\n" });
+    expect(bidi.stdout + bidi.stderr).not.toContain("\u202E");
+  });
+
+  it("fails on any other answer, and on a repository it cannot see even when the branch call would say 404", () => {
+    for (const repo of ["404", "403", "500"]) {
+      expect(head(fix, repo, "404"), repo).toMatchObject({ status: 1, output: "", stderr: expect.stringContaining("GitHub did not answer for this repository") });
+    }
+    for (const ref of ["403", "500", "502"]) {
+      expect(head(fix, "ok", ref), ref).toMatchObject({ status: 1, output: "", stderr: expect.stringContaining("GitHub did not answer for the branch (not a 404)") });
+    }
+    for (const ref of ["empty", "malformed"]) {
+      expect(head(fix, "ok", ref), ref).toMatchObject({ status: 1, output: "", stderr: "GitHub's answer for the branch is not a commit. Not publishing.\n" });
+    }
+    // No token: gh fails.
+    expect(head({ ...fix, GH_TOKEN: "" })).toMatchObject({ status: 1, output: "" });
+  });
+
+  it("refuses main, preview and anything that is not a branch before asking GitHub", () => {
+    expect(head({ GITHUB_REF: "refs/heads/main" })).toMatchObject({ status: 1, stderr: "main and preview/** do not publish Dev builds.\n", output: "", calls: [] });
+    expect(head({ GITHUB_REF: "refs/heads/preview/next" })).toMatchObject({ status: 1, output: "", calls: [] });
+    for (const ref of ["refs/tags/v1", "refs/pull/1/merge", ""]) expect(head({ GITHUB_REF: ref }), ref).toMatchObject({ status: 1, stderr: "Only a branch publishes a Dev build; this run is not for a branch.\n", output: "", calls: [] });
+  });
+
+  it("checks out and runs every later step, credentials included, only when the head check said publish=true, and hides no failure", () => {
     const s = publish.steps as (Step & { id?: string; if?: string; "continue-on-error"?: boolean })[];
-    const checkout = s.findIndex((x) => x.uses?.startsWith("actions/checkout@"));
-    const check = s.findIndex((x) => normalizeRun(x.run ?? "") === DEV_RUNS[0]);
-    expect(s[checkout]).toMatchObject({ id: "checkout", "continue-on-error": true });
-    expect(s[check]).toMatchObject({ id: "head", env: { CHECKOUT_OUTCOME: "${{ steps.checkout.outcome }}" } });
-    expect(s[check]!.if).toBeUndefined();
-    expect(check).toBe(checkout + 1);
-    for (const later of s.slice(check + 1)) expect(later.if, later.name ?? later.uses ?? later.run).toBe("steps.head.outputs.publish == 'true'");
-    expect(s.filter((x) => x["continue-on-error"] !== undefined)).toHaveLength(1);
+    expect(s[0]).toMatchObject({ id: "head", env: { GH_TOKEN: "${{ github.token }}" } });
+    expect(normalizeRun(s[0]!.run!)).toBe(DEV_RUNS[0]);
+    expect(s[0]!.if).toBeUndefined();
+    for (const later of s.slice(1)) expect(later.if, later.name ?? later.uses ?? later.run).toBe("steps.head.outputs.publish == 'true'");
+    expect(s[1]!.uses?.startsWith("actions/checkout@")).toBe(true);
+    // No step and no job of a workflow that publishes hides a failure.
+    for (const name of ["publish-dev.yml", "publish-release.yml"]) expect(readWorkflow(name), name).not.toMatch(/continue-on-error/);
+    // The token reaches that one step only.
+    expect(JSON.stringify(s.slice(1))).not.toContain("github.token");
   });
 
   it("requires the Dev role, the region and the bucket before taking credentials", () => {
