@@ -8,9 +8,17 @@
 
    Both also refuse a release of another channel than the command's
    (src/channels.ts): in GitHub Actions the channel of the run's branch
-   (main: plain names; preview/<channel>: that channel's), elsewhere
-   --channel (plain names without it). In GitHub Actions publishing to the
-   bucket runs only on main or a preview branch of a known channel.
+   (main: plain names; preview/<channel>: that channel's; --channel dev:
+   Dev names for the run's branch), elsewhere --channel (plain names
+   without it; --channel dev --branch <name>). In GitHub Actions publishing
+   to the bucket runs only on main, a preview branch of a known channel, or,
+   with --channel dev, a branch the Dev rule accepts.
+
+   A Dev release must be built for the command's branch (its
+   assets/build-source.json and its release.json source), and must carry
+   a source, which only a build in GitHub Actions writes. Publishing one
+   that is already there says "Same as build <N>"; a new one writes what
+   to do next to the run's summary (GITHUB_STEP_SUMMARY).
 
    A releases root holds one <definitionKey>/<releaseId>/ folder per
    product (the build writes one per product). Every release in it is
@@ -44,16 +52,16 @@
 
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { jsonText } from "./fixtures.ts";
 import { sortedTable } from "./output-names.ts";
 import { sortedResponseData } from "./response-data.ts";
-import { contentTypeFor, manifestVersionProblems, RELEASE_PATH, verifyReleaseDir, type ReleaseManifest, type ReleaseManifest1, type ReleaseManifest2 } from "./release.ts";
+import { contentTypeFor, manifestVersionProblems, RELEASE_PATH, releaseBranchRef, verifyReleaseDir, type ReleaseManifest, type ReleaseManifest1, type ReleaseManifest2, type ReleaseSource } from "./release.ts";
 import { isObject } from "./json.ts";
 import { checkSourceRepository, expectedRepositoryFromEnv } from "./source.ts";
-import { channelLine, commandChannel, definitionKeyChannel } from "./channels.ts";
+import { channelLine, commandChannel, definitionKeyChannel, DEV_CHANNEL, devBranchOf, escapeRefused, markdownText } from "./channels.ts";
 
 /** Cache header on every object. Objects never change once written. */
 export const CACHE_CONTROL = "private, max-age=31536000, immutable";
@@ -128,7 +136,7 @@ function dataCopy(o: Record<string, unknown>): { responseData?: Record<string, s
 export function canonicalManifest(raw: unknown): ReleaseManifest {
   const version = isObject(raw) ? raw.schemaVersion : undefined;
   if (version !== 1 && version !== 2) throw new Error("release.json: schemaVersion must be 1 or 2");
-  const m = exactKeys("release.json", raw, version === 2 ? TOP_KEYS_2 : TOP_KEYS, ["build"]);
+  const m = exactKeys("release.json", raw, version === 2 ? TOP_KEYS_2 : TOP_KEYS, ["build", "source"]);
   const versionProblems = manifestVersionProblems(m);
   if (versionProblems.length) throw new Error(versionProblems.join("\n"));
   if (m.kind !== "product-definition") throw new Error('release.json: kind must be "product-definition"');
@@ -244,6 +252,11 @@ export function canonicalManifest(raw: unknown): ReleaseManifest {
     if (!Number.isSafeInteger(b.number) || typeof b.runId !== "string" || typeof b.builtAt !== "string" || typeof b.summary !== "string") throw new Error("release.json: build has a wrong type");
     out.build = { number: b.number as number, runId: b.runId, builtAt: b.builtAt, summary: b.summary };
   }
+  // A Dev build's source; manifestVersionProblems has checked it.
+  if (Object.hasOwn(m, "source")) {
+    const s = m.source as ReleaseSource;
+    out.source = { channel: s.channel, ref: s.ref, repositoryId: s.repositoryId, runId: s.runId, runAttempt: s.runAttempt };
+  }
   return out;
 }
 
@@ -302,19 +315,21 @@ export function findReleaseDir(path: string): string {
 /** Re-reads a release folder in full before anything is uploaded: the
  *  canonical release.json, every file's size and SHA-256, the release ID,
  *  the folder names, the source commit, the source repository and, when
- *  expectedChannel is given, the channel (null: plain names). Throws on
- *  the first problem. */
-export function loadVerifiedRelease(path: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null): VerifiedRelease {
-  return verifyOne(findReleaseDir(path), expectedCommit, expectedRepository, expectedChannel);
+ *  expectedChannel is given, the channel (null: plain names). For the Dev
+ *  channel also the branch, expectedRef (refs/heads/<branch>), which a Dev
+ *  release names in its build-source file and its source. Throws on the
+ *  first problem. */
+export function loadVerifiedRelease(path: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null, expectedRef?: string): VerifiedRelease {
+  return verifyOne(findReleaseDir(path), expectedCommit, expectedRepository, expectedChannel, expectedRef);
 }
 
 /** loadVerifiedRelease for every release under path (findReleaseDirs).
  *  Throws, naming the release, on the first problem in any of them, so
  *  nothing is uploaded unless all of them pass. */
-export function loadVerifiedReleases(path: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null): VerifiedRelease[] {
+export function loadVerifiedReleases(path: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null, expectedRef?: string): VerifiedRelease[] {
   return findReleaseDirs(path).map((dir) => {
     try {
-      return verifyOne(dir, expectedCommit, expectedRepository, expectedChannel);
+      return verifyOne(dir, expectedCommit, expectedRepository, expectedChannel, expectedRef);
     } catch (error) {
       throw new Error(`${dir}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -328,7 +343,7 @@ export function manifestChannel(manifest: Pick<ReleaseManifest, "definitionKey" 
   return key.channel;
 }
 
-function verifyOne(dir: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null): VerifiedRelease {
+function verifyOne(dir: string, expectedCommit?: string, expectedRepository?: string, expectedChannel?: string | null, expectedRef?: string): VerifiedRelease {
   const releaseJson = readFileSync(join(dir, "release.json"));
   const manifest = parseCanonicalReleaseJson(releaseJson.toString("utf8"));
   // verifyReleaseDir joins paths from release.json; canonicalManifest has
@@ -352,6 +367,17 @@ function verifyOne(dir: string, expectedCommit?: string, expectedRepository?: st
     if (channel !== expectedChannel) {
       const what = (c: string | null) => (c === null ? "plain names (main)" : `channel ${c}`);
       throw new Error(`${manifest.definitionKey} is built for ${what(channel)}, but this publishes ${what(expectedChannel)}. Build it again for the same channel`);
+    }
+  }
+  if (manifestChannel(manifest) === DEV_CHANNEL) {
+    // verifyReleaseDir has checked that the build-source file and the
+    // source name one branch.
+    const ref = releaseBranchRef(dir, manifest)!;
+    if (expectedRef !== undefined && ref !== expectedRef) {
+      throw new Error(`${manifest.definitionKey} is built for branch ${escapeRefused(devBranchOf(ref))}, but this publishes branch ${escapeRefused(devBranchOf(expectedRef))}. Build it again on this branch`);
+    }
+    if (manifest.source === undefined) {
+      throw new Error(`${manifest.definitionKey} has no source in release.json. A Dev release is built and published in GitHub Actions, which records the run it came from; build it there`);
     }
   }
   return { dir, manifest, releaseJson };
@@ -471,14 +497,18 @@ function getObject(aws: AwsCli, bucket: string, key: string): Buffer {
 }
 
 /** A stored release.json for the same release ID may differ from ours only
- *  in sourceCommit and build (a second run built the same files). Anything
- *  else is a conflict. sourceRepository is the one other field no hashed
- *  file repeats, so a release published earlier under another repository's
+ *  in sourceCommit and build (a second run built the same files), and, for
+ *  a Dev name only, source (another run of the same branch: the branch is
+ *  in a hashed file, so the same ID is the same branch). Anything else is a
+ *  conflict. sourceRepository is the one other field no hashed file
+ *  repeats, so a release published earlier under another repository's
  *  name ends here. */
-function checkExistingReleaseJson(stored: Buffer, local: ReleaseManifest): ReleaseManifest {
+export function checkExistingReleaseJson(stored: Buffer, local: ReleaseManifest): ReleaseManifest {
   const existing = parseCanonicalReleaseJson(stored.toString("utf8"));
+  const dev = manifestChannel(local) === DEV_CHANNEL;
   const strip = (m: ReleaseManifest) => {
     const { sourceCommit: _c, build: _b, ...rest } = m;
+    if (dev) delete rest.source;
     return JSON.stringify(rest);
   };
   if (strip(existing) !== strip(local)) {
@@ -508,6 +538,8 @@ export interface PublishOptions {
    *  command line passes the run's branch's in GitHub Actions, else
    *  --channel's. Not checked when left out. */
   expectedChannel?: string | null;
+  /** The Dev channel's branch, refs/heads/<branch>. */
+  expectedRef?: string;
   aws?: AwsCli;
   log?: (line: string) => void;
 }
@@ -520,13 +552,16 @@ export interface PublishResult {
   alreadyThere: number;
   /** "uploaded", or "already-published" when release.json was there before. */
   releaseJson: "uploaded" | "already-published";
+  /** Dev releases only: the branch's ref, and, when release.json was
+   *  already there, the build number it records (null when it has none). */
+  dev?: { ref: string; sameAsBuild?: number | null };
 }
 
 /** Publishes the one release at options.releaseDir. */
 export function publishRelease(options: PublishOptions): PublishResult {
   const { bucket, aws, log } = publishSettings(options);
   // Everything is checked before the first request.
-  return publishVerified(loadVerifiedRelease(options.releaseDir, options.expectedCommit, options.expectedRepository, options.expectedChannel), bucket, aws, log);
+  return publishVerified(loadVerifiedRelease(options.releaseDir, options.expectedCommit, options.expectedRepository, options.expectedChannel, options.expectedRef), bucket, aws, log);
 }
 
 /** Publishes every release at options.releaseDir (findReleaseDirs). All of
@@ -537,7 +572,7 @@ export function publishRelease(options: PublishOptions): PublishResult {
  *  it until a re-run completes it) and those not started. */
 export function publishReleases(options: PublishOptions): PublishResult[] {
   const { bucket, aws, log } = publishSettings(options);
-  const releases = loadVerifiedReleases(options.releaseDir, options.expectedCommit, options.expectedRepository, options.expectedChannel);
+  const releases = loadVerifiedReleases(options.releaseDir, options.expectedCommit, options.expectedRepository, options.expectedChannel, options.expectedRef);
   const label = (r: VerifiedRelease) => `${r.manifest.definitionKey} release ${r.manifest.releaseId}`;
   log(`${releases.length} release${releases.length === 1 ? "" : "s"} to publish: ${releases.map((r) => r.manifest.definitionKey).join(", ")}`);
   const results: PublishResult[] = [];
@@ -606,22 +641,57 @@ function publishVerified(release: VerifiedRelease, bucket: string, aws: AwsCli, 
     throw new Error(`${key}: the bytes read back do not match the stored checksum`);
   }
   let releaseJsonState: PublishResult["releaseJson"];
+  let earlier: ReleaseManifest | null = null;
   if (result === "uploaded") {
     if (!back.equals(releaseJson)) throw new Error(`${key} was uploaded but reads back differently`);
     releaseJsonState = "uploaded";
     log("uploaded  release.json");
   } else if (back.equals(releaseJson)) {
     releaseJsonState = "already-published";
+    earlier = manifest;
     log("already there  release.json");
   } else {
     const existing = checkExistingReleaseJson(back, manifest);
     releaseJsonState = "already-published";
+    earlier = existing;
     log(`already there  release.json (published earlier from ${existing.sourceCommit ?? "an unknown commit"}${existing.build ? `, run ${existing.build.runId}` : ""})`);
   }
 
   log(`Published ${manifest.definitionKey} release ${manifest.releaseId} to s3://${bucket}/${prefix}`);
+  const out: PublishResult = { definitionKey: manifest.definitionKey, releaseId: manifest.releaseId, prefix, uploaded, alreadyThere, releaseJson: releaseJsonState };
+  if (manifestChannel(manifest) === DEV_CHANNEL) {
+    const ref = manifest.source!.ref;
+    out.dev = { ref, ...(earlier ? { sameAsBuild: earlier.build?.number ?? null } : {}) };
+    if (earlier) log(sameAsLine(earlier.build?.number ?? null, ref));
+    else log(`Nothing was registered or activated. ${switchLine(ref)}`);
+    return out;
+  }
   log("Nothing was registered or activated. Register it in the staging admin portal.");
-  return { definitionKey: manifest.definitionKey, releaseId: manifest.releaseId, prefix, uploaded, alreadyThere, releaseJson: releaseJsonState };
+  return out;
+}
+
+/* ---------- Dev messages ---------- */
+
+/** The log line for a Dev release that was already published, with the
+ *  branch written by `show` (for logs, refused characters as \u{hex}). */
+export function sameAsLine(build: number | null, ref: string, show: (branch: string) => string = escapeRefused): string {
+  return `${build === null ? "Same as an earlier build" : `Same as build ${build}`}: nothing new to publish. In the portal, switch to branch ${show(devBranchOf(ref))}.`;
+}
+
+/** What to do after a new Dev release, with the branch written by `show`. */
+export function switchLine(ref: string, show: (branch: string) => string = escapeRefused): string {
+  return `In the staging portal, open the client's Dev tool, press "Switch to branch…" and pick ${show(devBranchOf(ref))}.`;
+}
+
+/** The run summary's Markdown for a Dev publish: what to do next when any
+ *  release was new, and each release already there. */
+export function devSummary(results: readonly PublishResult[]): string {
+  const dev = results.filter((r) => r.dev !== undefined);
+  if (dev.length === 0) return "";
+  const lines = dev.map((r) => `- ${markdownText(r.definitionKey)}: ${r.dev!.sameAsBuild === undefined ? "new release" : sameAsLine(r.dev!.sameAsBuild, r.dev!.ref, markdownText)}`);
+  const fresh = dev.some((r) => r.dev!.sameAsBuild === undefined);
+  const next = fresh ? [switchLine(dev[0]!.dev!.ref, markdownText), ""] : [];
+  return [...next, ...lines, ""].join("\n");
 }
 
 /* ---------- the command ---------- */
@@ -638,8 +708,8 @@ export function expectedCommitFromEnv(env: NodeJS.ProcessEnv = process.env): str
 /** `publish <dir> --bucket <name>` uploads; `publish <dir> --check` only
  *  runs every check the publisher makes before its first upload. Both take
  *  --channel <name> outside GitHub Actions (src/channels.ts). */
-export async function publishCommand(target: string | undefined, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  if (!target) throw new Error("Usage: publish <releaseDir | releasesRoot> (--bucket <name> | --check) [--channel <name>]");
+export async function publishCommand(target: string | undefined, args: string[], env: NodeJS.ProcessEnv = process.env, aws?: AwsCli): Promise<void> {
+  if (!target) throw new Error("Usage: publish <releaseDir | releasesRoot> (--bucket <name> | --check) [--channel <name> [--branch <name>]]");
   const valueOf = (name: string): string | undefined => {
     const i = args.indexOf(name);
     if (i < 0) return undefined;
@@ -650,10 +720,10 @@ export async function publishCommand(target: string | undefined, args: string[],
   const check = args.includes("--check");
   const expectedCommit = expectedCommitFromEnv(env);
   const expectedRepository = expectedRepositoryFromEnv(env);
-  const choice = commandChannel(valueOf("--channel"), env);
+  const choice = commandChannel(valueOf("--channel"), env, valueOf("--branch"));
   console.log(channelLine(choice));
   if (check) {
-    for (const { manifest, dir } of loadVerifiedReleases(target, expectedCommit, expectedRepository, choice.channel)) {
+    for (const { manifest, dir } of loadVerifiedReleases(target, expectedCommit, expectedRepository, choice.channel, choice.ref)) {
       console.log(`${manifest.definitionKey} release ${manifest.releaseId} can be published (source commit ${manifest.sourceCommit})${choice.publishes ? "" : " (this ref does not publish)"}.`);
       console.log(`  ${dir}`);
     }
@@ -661,5 +731,7 @@ export async function publishCommand(target: string | undefined, args: string[],
   }
   if (!choice.publishes) throw new Error(`Not publishing: only main and preview/<channel> publish, and this is ${choice.source}`);
   const bucket = (args.includes("--bucket") ? valueOf("--bucket") : undefined) ?? env.DEFINITION_BUCKET ?? "";
-  publishReleases({ releaseDir: target, bucket, expectedCommit, expectedRepository, expectedChannel: choice.channel });
+  const results = publishReleases({ releaseDir: target, bucket, expectedCommit, expectedRepository, expectedChannel: choice.channel, expectedRef: choice.ref, aws });
+  const summary = devSummary(results);
+  if (summary && env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
 }

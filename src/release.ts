@@ -21,6 +21,16 @@
    review.json      only for a product with review.ts: the PDF design
                     review's inputs, base cases and placeholder rules
                     (src/review.ts). Build-time data, never in logic.mjs
+   assets/build-source.json
+                    only in a Dev build (src/channels.ts): exactly
+                    {"version":1,"ref":"refs/heads/<branch>"} and a line
+                    break, so each branch's build has its own release ID and
+                    the same branch built again keeps it. Only the branch:
+                    never a commit, a time or a run. The portal's logic
+                    runtime reads logic.mjs and the document's folder, its
+                    renderer only that folder, its replay fixtures/, and its
+                    design review review.json, so nothing reads this file
+                    but people
 
    A product's response.ts holds two optional tables for the JSON answer.
    outputNames renames Coherent's outputs (src/output-names.ts) and is
@@ -47,7 +57,7 @@ import { pathToFileURL } from "node:url";
 import { build, version as esbuildVersion } from "esbuild";
 import ts from "typescript";
 import { bundledFileProblems, kitImports, labelKitModules } from "./bundle.ts";
-import { checkChannel, definitionKeyChannel, definitionKeyFor } from "./channels.ts";
+import { checkChannel, checkDevRef, DEV_CHANNEL, devBranchProblem, definitionKeyChannel, definitionKeyFor, KNOWN_CHANNELS } from "./channels.ts";
 import { checkDeclarations, checkDeclaredSources, documentKeyProblems, findUnsourced, type CheckProblem } from "./checks.ts";
 import { goldenPath, jsonText, listCases, loadCase, loadCase2, loadPreparedOn, readGolden, runDesignCase, runSavedCase } from "./fixtures.ts";
 import { fontCodePoints } from "./fonts.ts";
@@ -97,6 +107,26 @@ export interface FileEntry {
 }
 
 export const sha256Hex = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+
+/** A Dev build's branch identity file (the header above). */
+export const BUILD_SOURCE_PATH = "assets/build-source.json";
+
+/** The bytes of BUILD_SOURCE_PATH for a Dev ref: the JSON text, keys in
+ *  this order, and one line break. */
+export function buildSourceText(ref: string): string {
+  return `${JSON.stringify({ version: 1, ref: checkDevRef(ref) })}\n`;
+}
+
+/** Parts of a release file path that would read as a channel's name inside
+ *  the definitions bucket, which matches channel names by pattern. A new
+ *  release may not have them. */
+export const channelPathParts = (): string[] => KNOWN_CHANNELS.map((c) => `--${c}--`);
+
+/** The paths of a new release that hold a channel name part. */
+export function channelPathProblems(paths: readonly string[]): string[] {
+  const parts = channelPathParts();
+  return paths.filter((p) => parts.some((part) => p.includes(part))).map((p) => `${p}: a release file's path may not hold ${parts.join(" or ")}; rename it`);
+}
 
 /** The release's file list, sorted by path in code-point order. */
 export function describeFiles(entries: { path: string; bytes: Uint8Array }[]): FileEntry[] {
@@ -702,6 +732,41 @@ export interface BuildInfo {
   summary: string;
 }
 
+/** release.json "source": where a Dev build was published from. The
+ *  portal's form (its release-names module, ReleaseSource): every key, in
+ *  this order. Written only for a Dev build, only in GitHub Actions, and
+ *  in no hashed file; the branch is also in BUILD_SOURCE_PATH, which is. */
+export interface ReleaseSource {
+  channel: string;
+  ref: string;
+  repositoryId: number;
+  runId: string;
+  runAttempt: number;
+}
+export const SOURCE_KEYS = ["channel", "ref", "repositoryId", "runId", "runAttempt"] as const;
+
+/** Problems with a release.json source: the portal's checks, for a Dev
+ *  name only (the kit writes source for no other): every key and no other,
+ *  channel "dev", a ref the Dev rule accepts, a positive whole repository
+ *  ID, a run ID equal to build.runId when there is a build, and a run
+ *  attempt from 1 to 1000. */
+export function sourceProblems(source: unknown, channel: string | null, buildRunId: string | undefined): string[] {
+  if (channel !== DEV_CHANNEL) return ["release.json: source is written only for a Dev build"];
+  if (!isObject(source)) return ["release.json: source must be an object"];
+  const keys = Object.keys(source);
+  if (keys.join(",") !== SOURCE_KEYS.join(",")) return [`release.json: source must have exactly ${SOURCE_KEYS.join(", ")}, in that order`];
+  const out: string[] = [];
+  if (source.channel !== DEV_CHANNEL) out.push(`release.json: source.channel must be "${DEV_CHANNEL}"`);
+  const ref = typeof source.ref === "string" ? source.ref : "";
+  const refProblem = devBranchProblem(ref);
+  if (refProblem) out.push(`release.json: source.ref: ${refProblem}`);
+  if (typeof source.repositoryId !== "number" || !Number.isSafeInteger(source.repositoryId) || source.repositoryId < 1) out.push("release.json: source.repositoryId must be a positive whole number");
+  if (typeof source.runId !== "string" || !/^[1-9][0-9]{0,19}$/.test(source.runId)) out.push("release.json: source.runId must be a GitHub run ID (decimal digits)");
+  else if (buildRunId !== undefined && source.runId !== buildRunId) out.push("release.json: source.runId must equal build.runId");
+  if (typeof source.runAttempt !== "number" || !Number.isSafeInteger(source.runAttempt) || source.runAttempt < 1 || source.runAttempt > 1000) out.push("release.json: source.runAttempt must be a whole number from 1 to 1000");
+  return out;
+}
+
 /** release.json, schemaVersion 1: one workbook per operation. */
 export interface ReleaseManifest1 {
   schemaVersion: 1;
@@ -722,6 +787,8 @@ export interface ReleaseManifest1 {
   files: FileEntry[];
   releaseId: string;
   build?: BuildInfo;
+  /** Dev builds in GitHub Actions only, after build. */
+  source?: ReleaseSource;
 }
 
 /** release.json, schemaVersion 2: services, and runs per operation, with
@@ -744,14 +811,17 @@ export type ReleaseManifest = ReleaseManifest1 | ReleaseManifest2;
 /** release.json's top-level keys, in order, for each schemaVersion
  *  ("build" may follow, only in CI).
  *
- *  Not written yet, by design: where a publish came from. The portal
- *  refuses unknown keys, so the kit writes it only once a portal that
- *  accepts it is live in staging and production. It is to be one optional
- *  top-level object, "source": { "channel", "ref", "repositoryId", "runId",
- *  "runAttempt" }, last, after build; written only in CI and, like build,
- *  in no hashed file and ignored when a release.json already published is
- *  compared (checkExistingReleaseJson in src/publish.ts). Until then the
- *  channel is read from definitionKey (src/channels.ts). */
+ *  Then, for a Dev build in CI only, "source": { "channel", "ref",
+ *  "repositoryId", "runId", "runAttempt" } (ReleaseSource), last, after
+ *  build. Like build it is in no hashed file, and a release.json already
+ *  published is compared without it (checkExistingReleaseJson in
+ *  src/publish.ts). Plain and preview channel builds write no source: their
+ *  channel is read from definitionKey (src/channels.ts).
+ *
+ *  The portal refuses a key it does not know, at the top level and inside
+ *  build and source. So nothing records yet which branch a main build's
+ *  merge commit brought in (mergedBranchCommit in src/source.ts can find
+ *  it): that needs the portal to accept a new optional key first. */
 export const MANIFEST_KEYS_1 = [
   "schemaVersion", "kind", "definitionKey", "clientKey", "productKey", "contractVersion", "runtime", "operations",
   "documents", "constants", "derivations", "sourceRepository", "sourceCommit", "files", "releaseId",
@@ -784,8 +854,13 @@ export function manifestVersionProblems(manifest: unknown): string[] {
   if (version !== 1 && version !== 2) return [`release.json: schemaVersion must be 1 or 2 (is ${JSON.stringify(version)})`];
   const out: string[] = [];
   const allowed = version === 1 ? MANIFEST_KEYS_1 : MANIFEST_KEYS_2;
-  out.push(...unknownKeyProblems("release.json", m, [...allowed, "build"]).filter((p) => version === 2 || !/"(services|serviceOrder)"$/.test(p)));
+  out.push(...unknownKeyProblems("release.json", m, [...allowed, "build", "source"]).filter((p) => version === 2 || !/"(services|serviceOrder)"$/.test(p)));
   for (const k of allowed) if (!Object.hasOwn(m, k) && k !== "services" && k !== "serviceOrder") out.push(`release.json is missing "${k}"`);
+  if (Object.hasOwn(m, "source")) {
+    const key = definitionKeyChannel(m.definitionKey, m.clientKey, m.productKey);
+    const build = isObject(m.build) && typeof m.build.runId === "string" ? m.build.runId : undefined;
+    out.push(...sourceProblems(m.source, "channel" in key ? key.channel : null, build));
+  }
   const runtime = isObject(m.runtime) ? m.runtime : {};
   if (runtime.contract !== version) out.push(`release.json: schemaVersion ${version} requires runtime.contract ${version} (is ${JSON.stringify(runtime.contract)})`);
   const operations = isObject(m.operations) ? m.operations : {};
@@ -831,6 +906,8 @@ export function releaseManifest(args: {
   sourceRepository: string;
   sourceCommit: string | null;
   build?: BuildInfo;
+  /** Dev builds in CI only (ReleaseSource). */
+  source?: ReleaseSource;
   /** The release channel (src/channels.ts); plain names when null or left out. */
   channel?: string | null;
   /** The checked tables from response.ts (outputNamesFor); none when left out. */
@@ -871,6 +948,7 @@ export function releaseManifest(args: {
     const b = args.build;
     manifest.build = { number: b.number, runId: b.runId, builtAt: b.builtAt, summary: b.summary };
   }
+  if (args.source) manifest.source = copySource(args.source);
   return manifest;
 }
 
@@ -880,6 +958,7 @@ function releaseManifest2(args: {
   sourceRepository: string;
   sourceCommit: string | null;
   build?: BuildInfo;
+  source?: ReleaseSource;
   channel?: string | null;
   outputNames?: OutputNamesByWorkbook;
   responseData?: ResponseDataTable;
@@ -913,8 +992,12 @@ function releaseManifest2(args: {
     const b = args.build;
     manifest.build = { number: b.number, runId: b.runId, builtAt: b.builtAt, summary: b.summary };
   }
+  if (args.source) manifest.source = copySource(args.source);
   return manifest;
 }
+
+/** A source object with its keys in the written order. */
+const copySource = (s: ReleaseSource): ReleaseSource => ({ channel: s.channel, ref: s.ref, repositoryId: s.repositoryId, runId: s.runId, runAttempt: s.runAttempt });
 
 /* ---------- the whole build ---------- */
 
@@ -948,10 +1031,25 @@ export async function buildRelease(args: {
    *  definition key, and so into contract.json and the release ID. Plain
    *  names, as main publishes, when null or left out. */
   channel?: string | null;
+  /** A Dev build's branch, refs/heads/<branch>: required for the Dev
+   *  channel and refused for any other. It goes into BUILD_SOURCE_PATH. */
+  ref?: string;
+  /** A Dev build's release.json source (GitHub Actions only); its ref must
+   *  be `ref`. */
+  source?: ReleaseSource;
 }): Promise<BuiltRelease> {
   const { repoRoot, productKey } = args;
   const channel = args.channel ?? null;
   if (channel !== null) checkChannel(channel);
+  if (channel === DEV_CHANNEL) {
+    if (args.ref === undefined) throw new Error("A Dev build needs its branch (refs/heads/<branch>)");
+    checkDevRef(args.ref);
+  } else if (args.ref !== undefined) throw new Error("Only a Dev build takes a branch");
+  if (args.source !== undefined) {
+    const problems = sourceProblems(args.source, channel, args.build?.runId);
+    if (problems.length) throw new Error(problems.join("\n"));
+    if (args.source.ref !== args.ref) throw new Error("release.json: source.ref must be the branch the release is built for");
+  }
   const productDir = productDirFor(repoRoot, productKey);
   const where = productPath(repoRoot, productKey);
   const fence = await importFenceProblems(repoRoot, productKey);
@@ -1028,11 +1126,14 @@ export async function buildRelease(args: {
     const reveal = revealProblems(product, logic, review, productDir);
     if (reveal.length) throw new Error(`${where}/${REVIEW_FILE}: a field the review tool shows after a change has no usable sample:\n${reveal.join("\n")}`);
   }
+  if (channel === DEV_CHANNEL) files.push({ path: BUILD_SOURCE_PATH, bytes: Buffer.from(buildSourceText(args.ref!), "utf8") });
   const crlf = carriageReturnProblems(files);
   if (crlf.length) throw new Error(`Release files with CRLF line endings:\n${crlf.join("\n")}`);
+  const named = channelPathProblems(files.map((f) => f.path));
+  if (named.length) throw new Error(`Release files whose paths read as a channel's name:\n${named.join("\n")}`);
 
   const described = describeFiles(files);
-  const manifest = releaseManifest({ product, files: described, sourceRepository: args.sourceRepository, sourceCommit: args.sourceCommit, build: args.build, channel, outputNames, responseData });
+  const manifest = releaseManifest({ product, files: described, sourceRepository: args.sourceRepository, sourceCommit: args.sourceCommit, build: args.build, source: args.source, channel, outputNames, responseData });
   for (const doc of Object.values(manifest.documents)) {
     if (!described.some((f) => f.path === doc.entry)) throw new Error(`document entry ${doc.entry} is not in the file list`);
   }
@@ -1386,6 +1487,7 @@ export function verifyReleaseDir(dir: string): string[] {
   if (relative(join(dir, ".."), dir) !== manifest.releaseId) out.push("the folder name is not the release ID");
   const key = definitionKeyChannel(manifest.definitionKey, manifest.clientKey, manifest.productKey);
   if ("problem" in key) out.push(key.problem);
+  out.push(...buildSourceProblems(dir, manifest, "channel" in key ? key.channel : null));
   for (const required of ["logic.mjs", "contract.json"]) if (!listed.includes(required)) out.push(`${required} is missing`);
   out.push(...manifestVersionProblems(manifest));
   // contract.json is in the release ID and release.json is not, so
@@ -1412,6 +1514,40 @@ export function verifyReleaseDir(dir: string): string[] {
     }
   }
   return out;
+}
+
+/** The branch identity file and source of a release folder: a Dev build
+ *  has BUILD_SOURCE_PATH, exactly buildSourceText of a ref the Dev rule
+ *  accepts, and, when it has a source, that source's ref; any other build
+ *  has neither. */
+function buildSourceProblems(dir: string, manifest: ReleaseManifest, channel: string | null): string[] {
+  // manifestVersionProblems checks the source itself.
+  const listed = manifest.files.some((f) => f.path === BUILD_SOURCE_PATH);
+  const hasSource = Object.hasOwn(manifest, "source");
+  if (channel !== DEV_CHANNEL) return listed ? [`${BUILD_SOURCE_PATH} is only for a Dev build`] : [];
+  const out: string[] = [];
+  if (!listed) return [...out, `${BUILD_SOURCE_PATH} is missing: a Dev build names its branch in it`];
+  const full = join(dir, ...BUILD_SOURCE_PATH.split("/"));
+  if (!existsSync(full)) return out;
+  const text = readFileSync(full, "utf8");
+  let ref: unknown;
+  try {
+    ref = (JSON.parse(text) as { ref?: unknown }).ref;
+  } catch {
+    return [...out, `${BUILD_SOURCE_PATH} is not JSON`];
+  }
+  const problem = typeof ref === "string" ? devBranchProblem(ref) : `${BUILD_SOURCE_PATH} has no ref`;
+  if (problem) return [...out, `${BUILD_SOURCE_PATH}: ${problem}`];
+  if (text !== buildSourceText(ref as string)) out.push(`${BUILD_SOURCE_PATH} must be exactly {"version":1,"ref":"refs/heads/<branch>"} and a line break`);
+  if (hasSource && isObject(manifest.source) && manifest.source.ref !== ref) out.push(`release.json: source.ref is not the branch in ${BUILD_SOURCE_PATH}`);
+  return out;
+}
+
+/** The branch a Dev release folder was built for (BUILD_SOURCE_PATH's
+ *  ref), or null for any other release. Assumes it verified. */
+export function releaseBranchRef(dir: string, manifest: Pick<ReleaseManifest, "files">): string | null {
+  if (!manifest.files.some((f) => f.path === BUILD_SOURCE_PATH)) return null;
+  return (JSON.parse(readFileSync(join(dir, ...BUILD_SOURCE_PATH.split("/")), "utf8")) as { ref: string }).ref;
 }
 
 /** What review.json is checked against, from a built release: the
