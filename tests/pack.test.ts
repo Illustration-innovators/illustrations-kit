@@ -52,7 +52,7 @@ beforeAll(() => {
   write("package.json", JSON.stringify(pkg, null, 2));
   // --legacy-peer-deps: npm 10 (Node 22's) fails on vitest 4's peer
   // dependencies when there is no lockfile. Clients have one.
-  npm(client, "install", "--legacy-peer-deps", "--ignore-scripts", "--prefer-offline", "--no-audit", "--no-fund");
+  npm(client, "install", "--legacy-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund");
   // As it is once the version is on npm.
   write("package.json", JSON.stringify({ ...pkg, devDependencies: { ...pkg.devDependencies, [KIT_NAME]: KIT_VERSION } }, null, 2));
 

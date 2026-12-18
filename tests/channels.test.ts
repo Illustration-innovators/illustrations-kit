@@ -13,6 +13,7 @@ import {
   definitionKeyChannel,
   definitionKeyFor,
   KNOWN_CHANNELS,
+  PREVIEW_CHANNELS,
 } from "../src/channels.ts";
 import { jsonText } from "../src/fixtures.ts";
 import { loadVerifiedRelease, loadVerifiedReleases, parseCanonicalReleaseJson, publishCommand, publishReleases } from "../src/publish.ts";
@@ -26,8 +27,11 @@ const COMMIT = "c".repeat(40);
 
 describe("channel names", () => {
   it("knows only the portal's channels", () => {
-    expect(KNOWN_CHANNELS).toStrictEqual(["next"]);
+    expect(KNOWN_CHANNELS).toStrictEqual(["next", "dev"]);
     expect(Object.isFrozen(KNOWN_CHANNELS)).toBe(true);
+    // Dev publishes from other branches, never from preview/dev.
+    expect(PREVIEW_CHANNELS).toStrictEqual(["next"]);
+    expect(Object.isFrozen(PREVIEW_CHANNELS)).toBe(true);
     // The portal's grammar.
     expect(CHANNEL_PATTERN.source).toBe("^[a-z][a-z0-9]{0,15}$");
   });
@@ -35,7 +39,7 @@ describe("channel names", () => {
   it.each([
     ["next", null],
     ["main", /"main" is not a channel: main publishes plain names/],
-    ["beta", /"beta" is not a known release channel \(known: next\)/],
+    ["beta", /"beta" is not a known release channel \(known: next, dev\)/],
     ["beta2", /not a known release channel/],
     ["Next", /is not a channel name/],
     ["2next", /is not a channel name/],

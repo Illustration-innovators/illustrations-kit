@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { checkClientWorkflows, checkCredentialedCommand, checkCredentialedScript, checkWorkflow, clientRules, normalizeRun, publishCallerPreview, uiToolkitVersion, type WorkflowRules } from "../src/check-workflows.ts";
-import { KNOWN_CHANNELS } from "../src/channels.ts";
+import { checkClientWorkflows, checkCredentialedCommand, checkCredentialedScript, checkWorkflow, clientRules, DEV_BRANCHES, normalizeRun, publishCallerDev, publishCallerPreview, uiToolkitVersion, type WorkflowRules } from "../src/check-workflows.ts";
+import { PREVIEW_CHANNELS } from "../src/channels.ts";
 import { KIT_VERSION } from "../src/package.ts";
 import { kitRoot } from "./helpers.ts";
 
@@ -52,6 +52,58 @@ const PUBLISH_RUNS: readonly string[] = [
  *  or workflow level. */
 const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "PREVIEW_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
 
+/** The only run scripts the publish job of publish-dev.yml may have,
+ *  exactly. The same care as PUBLISH_RUNS. None prints the ref. */
+const DEV_RUNS: readonly string[] = [
+  [
+    'case "$GITHUB_REF" in',
+    '  refs/heads/main | refs/heads/preview/*) echo "main and preview/** do not publish Dev builds." >&2; exit 1 ;;',
+    '  refs/heads/*) branch="${GITHUB_REF#refs/heads/}" ;;',
+    '  *) echo "Only a branch publishes a Dev build; this run is not for a branch." >&2; exit 1 ;;',
+    "esac",
+    'if ! gh api "repos/$GITHUB_REPOSITORY" --jq .id > /dev/null; then',
+    '  echo "GitHub did not answer for this repository, so whether the branch still exists is unknown. Not publishing." >&2',
+    "  exit 1",
+    "fi",
+    'encoded="$(jq -rn --arg b "$branch" \'$b | @uri | gsub("%2F"; "/")\')"',
+    'errors="$(mktemp)"',
+    'if head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq .object.sha 2> "$errors")"; then',
+    '  if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then',
+    '    echo "GitHub\'s answer for the branch is not a commit. Not publishing." >&2',
+    "    exit 1",
+    "  fi",
+    'elif grep -q "(HTTP 404)" "$errors"; then',
+    '  echo "::notice title=Dev build not published::This run\'s branch no longer exists (deleted, for example on merge). Nothing was published."',
+    '  echo "publish=false" >> "$GITHUB_OUTPUT"',
+    "  exit 0",
+    "else",
+    '  echo "GitHub did not answer for the branch (not a 404), so whether it moved on is unknown. Not publishing." >&2',
+    "  exit 1",
+    "fi",
+    'if [ "$head" != "$GITHUB_SHA" ]; then',
+    '  echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch\'s head publishes. Nothing was published."',
+    '  echo "publish=false" >> "$GITHUB_OUTPUT"',
+    "  exit 0",
+    "fi",
+    'echo "publish=true" >> "$GITHUB_OUTPUT"',
+  ].join("\n"),
+  "npm ci --ignore-scripts",
+  'npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print --channel dev',
+  'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check --channel dev',
+  [
+    'missing=""',
+    '[ -n "$DEV_ROLE_ARN" ] || missing="$missing DEFINITION_DEV_PUBLISH_ROLE_ARN"',
+    '[ -n "$AWS_REGION_NAME" ] || missing="$missing DEFINITION_AWS_REGION"',
+    '[ -n "$BUCKET" ] || missing="$missing DEFINITION_BUCKET"',
+    'if [ -n "$missing" ]; then',
+    '  echo "Repository variables not set:$missing" >&2',
+    "  exit 1",
+    "fi",
+  ].join("\n"),
+  'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev',
+];
+const DEV_ENV: readonly string[] = ["GH_TOKEN", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+
 /** The same for the job that publishes the kit to npm. */
 const NPM_RUNS: readonly string[] = [
   "npm install --global --ignore-scripts npm@11.6.2",
@@ -76,6 +128,7 @@ const OWN: Record<string, WorkflowRules> = {
   "ci.yml": { credentialed: null, callsAt: null, reusable: false },
   "client-ci.yml": { credentialed: null, callsAt: null, reusable: true },
   "npm-publish.yml": { credentialed: { runs: NPM_RUNS, env: [] }, callsAt: null, reusable: false },
+  "publish-dev.yml": { credentialed: { runs: DEV_RUNS, env: DEV_ENV }, callsAt: null, reusable: true },
   "publish-release.yml": { ...rules, reusable: true },
 };
 const workflows = join(kitRoot, ".github", "workflows");
@@ -315,7 +368,7 @@ const commandScript = (env: string, fallback: string) =>
 
 describe("the command inputs", () => {
   type Step = { name?: string; run?: string; env?: Record<string, string> };
-  for (const file of ["client-ci.yml", "publish-release.yml"]) {
+  for (const file of ["client-ci.yml", "publish-release.yml", "publish-dev.yml"]) {
     it(`${file} takes typecheck-command and test-command, with today's commands as defaults, and runs them from env`, () => {
       const wf = parse(readWorkflow(file)) as { on: { workflow_call: { inputs: Record<string, { type: string; default?: string; required?: boolean }> } }; jobs: Record<string, { steps: Step[] }> };
       const inputs = wf.on.workflow_call.inputs;
@@ -432,7 +485,7 @@ describe("the reusable publish workflow", () => {
     expect(first).toMatchObject({ name: "Release target", env: { ROLE_ARN: "${{ inputs.role-arn }}", PREVIEW_ROLE_ARN: "${{ inputs.preview-role-arn }}" } });
     expect(first.if).toBeUndefined();
     // The workflow's list of channels is the kit's.
-    expect(/^KNOWN_CHANNELS="([a-z0-9 ]*)"$/m.exec(first.run!)?.[1]?.split(" ")).toStrictEqual([...KNOWN_CHANNELS]);
+    expect(/^KNOWN_CHANNELS="([a-z0-9 ]*)"$/m.exec(first.run!)?.[1]?.split(" ")).toStrictEqual([...PREVIEW_CHANNELS]);
     // An exact match, not a grep through a pipe.
     expect(first.run).toMatch(/\[\[ "\$channel" =~ \^\[a-z\]\[a-z0-9\]\{0,15\}\$ \]\]/);
     expect(first.run).not.toMatch(/grep/);
@@ -492,6 +545,248 @@ describe("the reusable publish workflow", () => {
     expect([...order].sort((a, b) => a - b)).toStrictEqual(order);
     expect(credentials).toBe(s.length - 2);
     expect(upload).toBe(s.length - 1);
+  });
+});
+
+describe("the Dev publish workflow", () => {
+  type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, string> };
+  type Job = { name?: string; if?: string; needs?: string; permissions?: Record<string, string>; environment?: string; concurrency?: unknown; steps: Step[] };
+  const text = readWorkflow("publish-dev.yml");
+  const wf = parse(text) as { on: { workflow_call: { inputs: Record<string, { required?: boolean; default?: unknown }> } }; permissions: object; concurrency?: object; jobs: Record<string, Job> };
+  const { "not-set-up": notSetUp, test, publish } = wf.jobs as { "not-set-up": Job; test: Job; publish: Job };
+  const indexOf = (steps: Step[], match: (s: Step) => boolean) => steps.findIndex(match);
+  const WHERE = "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !github.event.repository.fork && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')";
+
+  /** Runs a script in a made-up repository whose remote has main, a
+   *  feature branch and a branch with a name that must not be printed. */
+  const runScript = (script: string, env: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "illustrations-dev-ref-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sample Builder", "-c", "user.email=builder@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
+      git("init", "--quiet");
+      git("commit", "--quiet", "--allow-empty", "-m", "first");
+      const main = git("rev-parse", "HEAD");
+      git("commit", "--quiet", "--allow-empty", "-m", "branch work");
+      const work = git("rev-parse", "HEAD");
+      git("update-ref", "refs/remotes/origin/main", main);
+      git("update-ref", "refs/remotes/origin/fix-rounding", work);
+      git("update-ref", "refs/remotes/origin/feature/Äpfel", work);
+      git("update-ref", "refs/remotes/origin/preview/next", work);
+      const vars: Record<string, string> = { main, work };
+      const resolved = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v.replace(/^@(\w+)$/, (_m, name: string) => vars[name] ?? "")]));
+      return spawnSync("bash", ["-eo", "pipefail", "-c", script], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH ?? "", ...resolved } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("takes the Dev role (optional), the region and the bucket, grants nothing at workflow level and has no workflow-wide queue", () => {
+    expect(Object.keys(wf.on)).toStrictEqual(["workflow_call"]);
+    expect(Object.entries(wf.on.workflow_call.inputs).map(([name, i]) => [name, i.required])).toStrictEqual([
+      ["dev-role-arn", undefined], ["aws-region", true], ["bucket", true], ["typecheck-command", undefined], ["test-command", undefined],
+    ]);
+    expect(wf.on.workflow_call.inputs["dev-role-arn"]!.default).toBe("");
+    expect(wf.permissions).toStrictEqual({});
+    expect(wf.concurrency).toBeUndefined();
+    expect(Object.keys(wf.jobs)).toStrictEqual(["not-set-up", "test", "publish"]);
+  });
+
+  it("runs only for a push or a manual run on a branch of the repository itself that is not main or preview/**, and skips with a notice without the Dev role", () => {
+    expect(test.if).toBe(`vars.DEFINITION_PUBLISH_ENABLED == 'true' && inputs.dev-role-arn != '' && ${WHERE}`);
+    expect(publish.if).toBe(test.if);
+    expect(notSetUp.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && inputs.dev-role-arn == ''");
+    expect(notSetUp.permissions).toStrictEqual({ contents: "read" });
+    expect(notSetUp.steps).toHaveLength(1);
+    expect(notSetUp.steps[0]!.run).toMatch(/^echo "::notice title=Dev build not published::This workflow passes no dev-role-arn, or the repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN it passes is empty, so no Dev build was checked or published\./);
+    expect(notSetUp.steps[0]!.run).not.toMatch(/exit/);
+  });
+
+  it("lets a newer push cancel the checks and build, never a publish that has started", () => {
+    expect(test.concurrency).toStrictEqual({ group: "illustrations-kit-dev-test-${{ github.ref }}", "cancel-in-progress": true });
+    expect(publish.concurrency).toStrictEqual({ group: "illustrations-kit-dev-publish-${{ github.ref }}", "cancel-in-progress": false });
+    expect(publish.needs).toBe("test");
+  });
+
+  it("fixes its environment and role in the file and reads no branch from the caller", () => {
+    expect(publish.environment).toBe("staging-dev");
+    expect(publish.permissions).toStrictEqual({ contents: "read", "id-token": "write" });
+    expect(test.permissions).toStrictEqual({ contents: "read" });
+    expect(publish.steps.find((x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@"))?.with).toStrictEqual({ "role-to-assume": "${{ inputs.dev-role-arn }}", "aws-region": "${{ inputs.aws-region }}" });
+    expect(text).not.toMatch(/inputs\.(channel|branch|ref)\b/);
+    expect(JSON.stringify(publish)).not.toMatch(/typecheck-command|test-command|TYPECHECK_COMMAND|TEST_COMMAND/);
+    expect(text).not.toMatch(/upload-artifact|download-artifact|outputs:/);
+    expect(publish.steps.find((s) => s.uses?.startsWith("actions/setup-node@"))?.with).toStrictEqual({ "node-version-file": ".nvmrc" });
+  });
+
+  it("asks for its branch's head first, then checks out, installs without scripts, builds and checks its own releases, and only then takes credentials", () => {
+    const s = publish.steps;
+    const checkout = indexOf(s, (x) => x.uses?.startsWith("actions/checkout@") ?? false);
+    const order = [...DEV_RUNS.slice(0, 1).map((run) => indexOf(s, (x) => normalizeRun(x.run ?? "") === run)), checkout, ...DEV_RUNS.slice(1, 5).map((run) => indexOf(s, (x) => normalizeRun(x.run ?? "") === run)), indexOf(s, (x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@") ?? false), indexOf(s, (x) => x.run === DEV_RUNS[5])];
+    expect(order[0]).toBe(0);
+    // Only the commit: the build reads HEAD, the tree and the commit's message.
+    expect(s[checkout]?.with).toStrictEqual({ "persist-credentials": false });
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toStrictEqual(order);
+    expect(order.at(-1)).toBe(s.length - 1);
+    expect(s.find((x) => /Repository variables not set/.test(x.run ?? ""))?.env).toStrictEqual({ DEV_ROLE_ARN: "${{ inputs.dev-role-arn }}", AWS_REGION_NAME: "${{ inputs.aws-region }}", BUCKET: "${{ inputs.bucket }}" });
+  });
+
+  it("runs the tests with no AWS access, building Dev releases for the run's branch", () => {
+    expect(test.steps.map((x) => x.run).filter(Boolean)).toStrictEqual([
+      test.steps[0]!.run,
+      "npm ci --ignore-scripts",
+      "bash node_modules/@illustrata/illustrations-kit/scripts/install-typst.sh",
+      "npx --no-install illustrations doctor --channel dev",
+      commandScript("TYPECHECK_COMMAND", "npm run typecheck"),
+      commandScript("TEST_COMMAND", "npm test"),
+      'npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --channel dev',
+    ]);
+    expect(test.steps[0]).toMatchObject({ name: "Release target", env: { DEV_ROLE_ARN: "${{ inputs.dev-role-arn }}" } });
+  });
+
+  it("checks the release target before any repository code: a branch, not main or preview/**, and a Dev role", () => {
+    const target = (env: Record<string, string>) => runScript(test.steps[0]!.run!, env);
+    const role = "arn:aws:iam::000000000000:role/illustrata-dev-pdf-publisher-sample-dev";
+    for (const ref of ["refs/heads/fix-rounding", "refs/heads/feature/Äpfel", "refs/heads/mainline", "refs/heads/previews", "refs/heads/a\u202Eb"]) {
+      expect(target({ GITHUB_REF: ref, DEV_ROLE_ARN: role }), ref).toMatchObject({ status: 0, stdout: "Publishing Dev names, <clientKey>--dev--<productKey>, from this branch (job publish, environment staging-dev).\n" });
+    }
+    for (const ref of ["refs/heads/main", "refs/heads/preview/next", "refs/heads/preview/x"]) {
+      expect(target({ GITHUB_REF: ref, DEV_ROLE_ARN: role }), ref).toMatchObject({ status: 1, stderr: "main and preview/** do not publish Dev builds; publish-release.yml publishes them.\n" });
+    }
+    for (const ref of ["refs/tags/v1", "refs/pull/1/merge", ""]) {
+      expect(target({ GITHUB_REF: ref, DEV_ROLE_ARN: role }), ref).toMatchObject({ status: 1, stderr: "Only a branch publishes a Dev build; this run is not for a branch.\n" });
+    }
+    for (const other of ["arn:aws:iam::000000000000:role/illustrata-pdf-publisher-sample", "arn:aws:iam::000000000000:role/x-preview", ""]) {
+      expect(target({ GITHUB_REF: "refs/heads/fix-rounding", DEV_ROLE_ARN: other }), other).toMatchObject({ status: 1, stderr: expect.stringMatching(/ends in -dev/) });
+    }
+  });
+
+  /** The head check with a stand-in gh: `repo` answers the repository
+   *  call (ok, or an HTTP status), `ref` the branch call (a commit, an
+   *  HTTP status, or "empty"/"malformed"). Returns the exit status, what it
+   *  printed, the publish output and the paths gh was asked for. */
+  const head = (env: Record<string, string>, repo = "ok", ref = "@sha") => {
+    const dir = mkdtempSync(join(tmpdir(), "illustrations-dev-gh-"));
+    try {
+      const out = join(dir, "output");
+      const calls = join(dir, "calls");
+      writeFileSync(out, "");
+      writeFileSync(calls, "");
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, "gh"),
+        [
+          "#!/bin/bash",
+          'printf "%s\\n" "$2" >> "$FAKE_CALLS"',
+          '[ "$GH_TOKEN" = "a-token" ] || { echo "gh: no token" >&2; exit 4; }',
+          'answer() { case "$1" in',
+          '  ok) echo 12345 ;;',
+          '  empty) ;;',
+          '  malformed) echo "not a commit" ;;',
+          '  [0-9][0-9][0-9]) echo "{\\"message\\":\\"x\\"}"; echo "gh: Failed (HTTP $1)" >&2; exit 1 ;;',
+          '  *) echo "$1" ;;',
+          "esac; }",
+          'case "$2" in',
+          '  */git/ref/heads/*) answer "$FAKE_REF" ;;',
+          '  *) answer "$FAKE_REPO" ;;',
+          "esac",
+        ].join("\n") + "\n",
+        { mode: 0o755 },
+      );
+      const sha = "a".repeat(40);
+      const resolved = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v === "@sha" ? sha : v === "@other" ? "b".repeat(40) : v]));
+      const r = spawnSync("bash", ["-eo", "pipefail", "-c", DEV_RUNS[0]!], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { PATH: `${bin}:${process.env.PATH ?? ""}`, GH_TOKEN: "a-token", GITHUB_REPOSITORY: "sample-org/sample-illustrations", GITHUB_SHA: sha, GITHUB_OUTPUT: out, FAKE_CALLS: calls, FAKE_REPO: repo, FAKE_REF: ref === "@sha" ? sha : ref === "@other" ? "b".repeat(40) : ref, ...resolved },
+      });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr, output: readFileSync(out, "utf8"), calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const fix = { GITHUB_REF: "refs/heads/fix-rounding" };
+
+  it("publishes when GitHub says the branch is at the run's commit, asking for the repository first and the branch by its encoded name", () => {
+    expect(head(fix)).toStrictEqual({ status: 0, stdout: "", stderr: "", output: "publish=true\n", calls: ["repos/sample-org/sample-illustrations", "repos/sample-org/sample-illustrations/git/ref/heads/fix-rounding"] });
+    for (const [branch, encoded] of [
+      ["feature/Äpfel", "feature/%C3%84pfel"],
+      ["fix#2", "fix%232"],
+      ["100%-done", "100%25-done"],
+      ["team/a/b", "team/a/b"],
+    ]) {
+      const r = head({ GITHUB_REF: `refs/heads/${branch}` });
+      expect(r, branch).toMatchObject({ status: 0, output: "publish=true\n" });
+      expect(r.calls[1], branch).toBe(`repos/sample-org/sample-illustrations/git/ref/heads/${encoded}`);
+    }
+  });
+
+  it("ends green with a notice, publishing nothing, when the branch moved on or is gone, and prints no branch", () => {
+    const moved = head(fix, "ok", "@other");
+    expect(moved).toMatchObject({ status: 0, output: "publish=false\n", stdout: `::notice title=Dev build not published::This run is for ${"a".repeat(40)}, but its branch is now at ${"b".repeat(40)}; the run for the branch's head publishes. Nothing was published.\n` });
+    const gone = head(fix, "ok", "404");
+    expect(gone).toMatchObject({ status: 0, output: "publish=false\n", stdout: "::notice title=Dev build not published::This run's branch no longer exists (deleted, for example on merge). Nothing was published.\n" });
+    for (const r of [moved, gone]) expect(r.stdout + r.stderr).not.toContain("fix-rounding");
+    const bidi = head({ GITHUB_REF: "refs/heads/a\u202Eb" }, "ok", "404");
+    expect(bidi).toMatchObject({ status: 0, output: "publish=false\n" });
+    expect(bidi.stdout + bidi.stderr).not.toContain("\u202E");
+  });
+
+  it("fails on any other answer, and on a repository it cannot see even when the branch call would say 404", () => {
+    for (const repo of ["404", "403", "500"]) {
+      expect(head(fix, repo, "404"), repo).toMatchObject({ status: 1, output: "", stderr: expect.stringContaining("GitHub did not answer for this repository") });
+    }
+    for (const ref of ["403", "500", "502"]) {
+      expect(head(fix, "ok", ref), ref).toMatchObject({ status: 1, output: "", stderr: expect.stringContaining("GitHub did not answer for the branch (not a 404)") });
+    }
+    for (const ref of ["empty", "malformed"]) {
+      expect(head(fix, "ok", ref), ref).toMatchObject({ status: 1, output: "", stderr: "GitHub's answer for the branch is not a commit. Not publishing.\n" });
+    }
+    // No token: gh fails.
+    expect(head({ ...fix, GH_TOKEN: "" })).toMatchObject({ status: 1, output: "" });
+  });
+
+  it("refuses main, preview and anything that is not a branch before asking GitHub", () => {
+    expect(head({ GITHUB_REF: "refs/heads/main" })).toMatchObject({ status: 1, stderr: "main and preview/** do not publish Dev builds.\n", output: "", calls: [] });
+    expect(head({ GITHUB_REF: "refs/heads/preview/next" })).toMatchObject({ status: 1, output: "", calls: [] });
+    for (const ref of ["refs/tags/v1", "refs/pull/1/merge", ""]) expect(head({ GITHUB_REF: ref }), ref).toMatchObject({ status: 1, stderr: "Only a branch publishes a Dev build; this run is not for a branch.\n", output: "", calls: [] });
+  });
+
+  it("checks out and runs every later step, credentials included, only when the head check said publish=true, and hides no failure", () => {
+    const s = publish.steps as (Step & { id?: string; if?: string; "continue-on-error"?: boolean })[];
+    expect(s[0]).toMatchObject({ id: "head", env: { GH_TOKEN: "${{ github.token }}" } });
+    expect(normalizeRun(s[0]!.run!)).toBe(DEV_RUNS[0]);
+    expect(s[0]!.if).toBeUndefined();
+    for (const later of s.slice(1)) expect(later.if, later.name ?? later.uses ?? later.run).toBe("steps.head.outputs.publish == 'true'");
+    expect(s[1]!.uses?.startsWith("actions/checkout@")).toBe(true);
+    // No step and no job of a workflow that publishes hides a failure.
+    for (const name of ["publish-dev.yml", "publish-release.yml"]) expect(readWorkflow(name), name).not.toMatch(/continue-on-error/);
+    // The token reaches that one step only.
+    expect(JSON.stringify(s.slice(1))).not.toContain("github.token");
+  });
+
+  it("requires the Dev role, the region and the bucket before taking credentials", () => {
+    const check = DEV_RUNS[4]!;
+    expect(runScript(check, { DEV_ROLE_ARN: "r", AWS_REGION_NAME: "r", BUCKET: "b" }).status).toBe(0);
+    expect(runScript(check, {}).stderr).toBe("Repository variables not set: DEFINITION_DEV_PUBLISH_ROLE_ARN DEFINITION_AWS_REGION DEFINITION_BUCKET\n");
+  });
+});
+
+describe("the kit's workflows and free text", () => {
+  /** Each script holding an expression, as "<job>: <first line>". Refs,
+   *  branch names and commit titles may reach a script only through env. */
+  const expressionsInScripts = (source: string): string[] => {
+    const wf = parse(source) as { jobs: Record<string, { steps?: { run?: string }[] }> };
+    return Object.entries(wf.jobs).flatMap(([job, j]) => (j.steps ?? []).filter((x) => (x.run ?? "").includes("${{")).map((x) => `${job}: ${x.run!.split("\n")[0]}`));
+  };
+
+  it("never put an expression into a script", () => {
+    for (const name of Object.keys(OWN)) expect(expressionsInScripts(readWorkflow(name)), name).toStrictEqual([]);
+  });
+
+  it("would find one", () => {
+    expect(expressionsInScripts("jobs:\n  a:\n    steps:\n      - run: |\n          echo ${{ github.head_ref }}\n")).toStrictEqual(["a: echo ${{ github.head_ref }}"]);
   });
 });
 
@@ -683,8 +978,8 @@ jobs:
 
   it("refuse any other reusable workflow, and any other job that can hold cloud credentials", () => {
     const job = (body: string) => check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "x.yml": `on:\n  push:\npermissions: {}\njobs:\n  x:\n${body}` });
-    expect(job(`    uses: org/repo/.github/workflows/x.yml@${"0".repeat(40)} # v1.0.0\n`)[0]).toMatch(/only the kit.s client-ci\.yml and publish-release\.yml, and the UI toolkit.s \(@illustrata\/client-sdk\) client-ci\.yml and publish-release\.yml, may be called/);
-    expect(job(`    uses: ${CALL}/npm-publish.yml@v1.2.3\n`)[0]).toMatch(/only the kit.s client-ci\.yml and publish-release\.yml, and the UI toolkit.s \(@illustrata\/client-sdk\) client-ci\.yml and publish-release\.yml, may be called/);
+    expect(job(`    uses: org/repo/.github/workflows/x.yml@${"0".repeat(40)} # v1.0.0\n`)[0]).toMatch(/only the kit.s client-ci\.yml, publish-release\.yml and publish-dev\.yml, and the UI toolkit.s \(@illustrata\/client-sdk\) client-ci\.yml and publish-release\.yml, may be called/);
+    expect(job(`    uses: ${CALL}/npm-publish.yml@v1.2.3\n`)[0]).toMatch(/only the kit.s client-ci\.yml, publish-release\.yml and publish-dev\.yml, and the UI toolkit.s \(@illustrata\/client-sdk\) client-ci\.yml and publish-release\.yml, may be called/);
     const credentials = /^job x can hold cloud credentials .*; only a job that calls the kit.s publish-release\.yml, or the UI toolkit.s \(@illustrata\/client-sdk\) publish-release\.yml, may$/;
     expect(job("    runs-on: ubuntu-latest\n    permissions:\n      id-token: write\n    steps:\n      - run: npm ci --ignore-scripts\n")[0]).toMatch(credentials);
     expect(job(`    runs-on: ubuntu-latest\n    steps:\n      - uses: ${AWS}\n`)[0]).toMatch(credentials);
@@ -920,7 +1215,7 @@ describe("a repository with the UI toolkit's workflows too", () => {
   it("refuse the UI toolkit's other workflows and anything else", () => {
     const screenshots = uiCi().replace("client-ci.yml", "pr-screenshots.yml");
     expect(check(all({ "ui-ci.yml": screenshots }))).toStrictEqual([
-      `job ci calls "${UI_CALL}/pr-screenshots.yml@v0.4.0"; only the kit's client-ci.yml and publish-release.yml, and the UI toolkit's (@illustrata/client-sdk) client-ci.yml and publish-release.yml, may be called, because this check cannot see what another one runs; the UI toolkit's client-ci.yml takes the screenshots, so call that instead`,
+      `job ci calls "${UI_CALL}/pr-screenshots.yml@v0.4.0"; only the kit's client-ci.yml, publish-release.yml and publish-dev.yml, and the UI toolkit's (@illustrata/client-sdk) client-ci.yml and publish-release.yml, may be called, because this check cannot see what another one runs; the UI toolkit's client-ci.yml takes the screenshots, so call that instead`,
     ]);
     expect(check(all({ "ui-ci.yml": uiCi().replace(`${UI_CALL}/`, "Illustration-innovators/client-sdk-fork/.github/workflows/") }))[0]).toMatch(/may be called, because this check cannot see what another one runs$/);
   });
@@ -937,7 +1232,7 @@ describe("a repository with the UI toolkit's workflows too", () => {
 
   it("hold a UI publish call's file to a push to main, and optionally a manual run", () => {
     const triggers = "on:\n  push:\n    branches:\n      - main\n  workflow_dispatch:\n";
-    const only = "the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), and may add workflow_dispatch; nothing else";
+    const only = "the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), or to the Dev branches (branches: - '**' - '!main' - '!preview/**' - '!gh-readonly-queue/**' - '!dependabot/**' - '!renovate/**'), and may add workflow_dispatch; nothing else";
     const message = `a workflow that calls ${only}`;
     expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, "on:\n  push:\n    branches:\n      - main\n") }))).toStrictEqual([]);
     expect(check(all({ "ui-release.yml": uiRelease().replace(triggers, `${triggers}  pull_request:\n`) }))).toStrictEqual([message]);
@@ -1007,7 +1302,7 @@ jobs:
     const channels = (to: string) => uiRelease().replace(triggers, to).replace("      tool-dir: ui/illustration\n", "      tool-dir: ui/illustration\n      preview-role-arn: ${{ vars.ILLUSTRATA_PREVIEW_PUBLISH_ROLE_ARN }}\n");
     expect(check(all({ "ui-release.yml": channels("on:\n  push:\n    branches:\n      - main\n      - preview/**\n  workflow_dispatch:\n") }))).toStrictEqual([]);
     expect(check(all({ "ui-release.yml": channels("on:\n  push:\n    branches:\n      - main\n      - preview/**\n") }))).toStrictEqual([]);
-    const message = "a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), and may add workflow_dispatch; nothing else";
+    const message = "a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and preview/** (branches: - main - preview/**), or to the Dev branches (branches: - '**' - '!main' - '!preview/**' - '!gh-readonly-queue/**' - '!dependabot/**' - '!renovate/**'), and may add workflow_dispatch; nothing else";
     for (const branches of ["      - main\n      - preview/*\n", "      - preview/**\n", "      - main\n      - preview/**\n      - staging\n", "      - preview/**\n      - main\n"]) {
       expect(check(all({ "ui-release.yml": channels(`on:\n  push:\n    branches:\n${branches}`) })), branches).toStrictEqual([message]);
     }
@@ -1060,5 +1355,161 @@ jobs:
       "no job calls the kit's client-ci.yml; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)",
       "no job calls the kit's publish-release.yml; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)",
     ]);
+  });
+});
+
+/* ---------- the Dev caller ---------- */
+
+/** The Dev caller, as docs/CLIENT_REPO_SETUP.md shows it. */
+const devRelease = (version = "1.2.3") => `name: PDF Dev
+on:
+  push:
+    branches:
+      - '**'
+      - '!main'
+      - '!preview/**'
+      - '!gh-readonly-queue/**'
+      - '!dependabot/**'
+      - '!renovate/**'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  dev-release:
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
+    uses: ${CALL}/publish-dev.yml@v${version}
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      dev-role-arn: \${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.DEFINITION_AWS_REGION }}
+      bucket: \${{ vars.DEFINITION_BUCKET }}
+`;
+
+describe("a client repository's Dev caller", () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+  const repo = (files: Record<string, string>, pkg?: Record<string, unknown>) => {
+    const root = mkdtempSync(join(tmpdir(), "illustrations-workflows-dev-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, ".github", "workflows", name), text);
+    if (pkg) writeFileSync(join(root, "package.json"), JSON.stringify(pkg));
+    return root;
+  };
+  const check = (files: Record<string, string>) => checkClientWorkflows(repo(files), clientRules("1.2.3")).map((p) => p.message);
+  const withDev = (change: (text: string) => string) => check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "dev.yml": change(devRelease()) });
+  const on = /^a workflow that calls publish-dev\.yml must have on exactly \{"push":\{"branches":\["\*\*","!main","!preview\/\*\*","!gh-readonly-queue\/\*\*","!dependabot\/\*\*","!renovate\/\*\*"\]\},"workflow_dispatch":null\} or /m;
+
+  it("is optional, and passes beside the main and channel callers, with or without a manual run and the command inputs", () => {
+    expect(DEV_BRANCHES).toStrictEqual(["**", "!main", "!preview/**", "!gh-readonly-queue/**", "!dependabot/**", "!renovate/**"]);
+    expect(check({ "ci.yml": clientCi(), "release.yml": clientRelease() })).toStrictEqual([]);
+    expect(withDev((t) => t)).toStrictEqual([]);
+    expect(withDev((t) => t.replace("  workflow_dispatch:\n", ""))).toStrictEqual([]);
+    expect(withDev((t) => `${t}      test-command: npm run pdf:test\n`)).toStrictEqual([]);
+    expect(check({ "ci.yml": channelCi(), "release.yml": channelRelease(), "dev.yml": devRelease() })).toStrictEqual([]);
+  });
+
+  it.each([
+    ["a path filter", "      - '!renovate/**'\n", "      - '!renovate/**'\n    paths:\n      - pdf/**\n"],
+    ["tags", "      - '!renovate/**'\n", "      - '!renovate/**'\n    tags:\n      - v*\n"],
+    ["main", "      - '!main'\n", ""],
+    ["preview branches", "      - '!preview/**'\n", ""],
+    ["the merge queue's branches", "      - '!gh-readonly-queue/**'\n", ""],
+    ["the bots' branches", "      - '!dependabot/**'\n", ""],
+    ["another order", "      - '!dependabot/**'\n      - '!renovate/**'\n", "      - '!renovate/**'\n      - '!dependabot/**'\n"],
+    ["branches-ignore", "    branches:\n", "    branches-ignore:\n"],
+    ["pull requests", "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n"],
+    ["pull_request_target", "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request_target:\n"],
+  ])("refuses %s", (_what, from, to) => {
+    expect(withDev((t) => {
+      expect(t).toContain(from);
+      return t.replace(from, to);
+    }).join("\n")).toMatch(/publish-dev\.yml must have on exactly|pull_request_target/);
+  });
+
+  it("refuses flow-style branches", () => {
+    expect(withDev((t) => t.replace(/    branches:\n(      - .*\n)+/, "    branches: ['**', '!main', '!preview/**', '!gh-readonly-queue/**', '!dependabot/**', '!renovate/**']\n"))).toContain("uses a flow collection ({ ... } or [ ... ]); write it in block style");
+    expect(withDev((t) => t.replace("      - '!main'\n", "      - '!mainx'\n")).join("\n")).toMatch(on);
+  });
+
+  it("requires exactly the Dev role variable, the region and the bucket", () => {
+    for (const value of ["${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}", "arn:aws:iam::000000000000:role/x-dev", "${{ github.ref_name }}"]) {
+      expect(withDev((t) => t.replace("${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }}", value)).join("\n"), value).toMatch(/the job that calls publish-dev\.yml must have with exactly/);
+    }
+    expect(withDev((t) => t.replace("${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }}", "${{ vars.ILLUSTRATA_DEV_PUBLISH_ROLE_ARN }}"))).toContain(
+      "the job that calls publish-dev.yml has dev-role-arn from vars.ILLUSTRATA_DEV_PUBLISH_ROLE_ARN, one of the screens' publishing settings (ILLUSTRATA_*); the kit publishes with its own (DEFINITION_*)",
+    );
+    expect(withDev((t) => t.replace("      bucket:", "      preview-role-arn: ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }}\n      bucket:")).join("\n")).toMatch(/may pass preview-role-arn only when/);
+  });
+
+  it("must be alone in its file, named dev-release, with the job's switch and permissions, at the kit's version", () => {
+    expect(withDev((t) => t.replace("  dev-release:", "  release:")).join("\n")).toMatch(/must have one job, named dev-release/);
+    expect(withDev((t) => t.replace("@v1.2.3", "@v1.2.2")).join("\n")).toMatch(/calls publish-dev\.yml at "v1\.2\.2", but the installed kit is v1\.2\.3/);
+    expect(withDev((t) => t.replace("      id-token: write\n", "")).join("\n")).toMatch(/must have permissions exactly/);
+    expect(withDev((t) => t.replace("    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')\n", "")).join("\n")).toMatch(/must have if exactly/);
+    expect(withDev((t) => t.replace(" && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')", "")).join("\n")).toMatch(/must have if exactly/);
+    expect(withDev((t) => t.replace("permissions: {}\n", "permissions: {}\nconcurrency:\n  group: dev\n")).join("\n")).toMatch(/may not have "concurrency"/);
+  });
+
+  it("is called by at most one job", () => {
+    expect(check({ "ci.yml": clientCi(), "release.yml": clientRelease(), "dev.yml": devRelease(), "dev2.yml": devRelease() })).toStrictEqual([
+      "2 jobs call the kit's publish-dev.yml; at most one may (the kit's docs/CLIENT_REPO_SETUP.md)",
+    ]);
+  });
+
+  it("tells doctor the repository publishes Dev builds", () => {
+    expect(publishCallerDev(repo({ "release.yml": clientRelease() }))).toBe(false);
+    expect(publishCallerDev(repo({ "release.yml": clientRelease(), "dev.yml": devRelease() }))).toBe(true);
+  });
+
+  it("passes as docs/CLIENT_REPO_SETUP.md shows it, at this kit's version", () => {
+    const setup = readFileSync(join(kitRoot, "docs", "CLIENT_REPO_SETUP.md"), "utf8");
+    const files = [...setup.matchAll(/#### `\.github\/workflows\/([a-z-]+\.yml)` for Dev builds\n\n```yaml\n([^]*?)```/g)].map((m) => [m[1]!, m[2]!] as const);
+    expect(files.map(([name]) => name)).toStrictEqual(["pdf-dev.yml"]);
+    const root = repo({ "ci.yml": clientCi(KIT_VERSION), "release.yml": clientRelease(KIT_VERSION), ...Object.fromEntries(files.map(([name, text]) => [name, text.replaceAll("@v<version>", `@v${KIT_VERSION}`)])) });
+    expect(checkClientWorkflows(root)).toStrictEqual([]);
+    expect(publishCallerDev(root)).toBe(true);
+  });
+
+  it("passes the UI toolkit's documented Dev caller (its docs/CLIENT_REPO_SETUP.md, ui-dev.yml)", () => {
+    const uiDev = `name: UI Dev build
+on:
+  push:
+    branches:
+      - '**'
+      - '!main'
+      - '!preview/**'
+      - '!gh-readonly-queue/**'
+      - '!dependabot/**'
+      - '!renovate/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dev-illustration:
+    if: vars.ILLUSTRATA_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
+    uses: ${UI_CALL}/publish-release.yml@v0.8.0
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      role-arn: \${{ vars.ILLUSTRATA_PUBLISH_ROLE_ARN }}
+      dev-role-arn: \${{ vars.ILLUSTRATA_DEV_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.ILLUSTRATA_AWS_REGION }}
+      bucket: \${{ vars.ILLUSTRATA_RELEASE_BUCKET }}
+      tool-dir: ui/illustration
+      ci-command: npm run ui:ci
+`;
+    const root = repo({ "ci.yml": clientCi(), "release.yml": clientRelease(), "pdf-dev.yml": devRelease(), "ui-dev.yml": uiDev }, { devDependencies: { "@illustrata/client-sdk": "0.8.0" } });
+    expect(checkClientWorkflows(root, clientRules("1.2.3", uiToolkitVersion(root))).map((p) => p.message)).toStrictEqual([]);
+  });
+
+  it("lets the UI toolkit's publish caller run on the Dev branches too", () => {
+    const uiDev = uiRelease().replace("    branches:\n      - main\n", `    branches:\n${DEV_BRANCHES.map((b) => `      - '${b}'\n`).join("")}`);
+    const root = repo({ "ci.yml": clientCi(), "release.yml": clientRelease(), "dev.yml": devRelease(), "ui-ci.yml": uiCi(), "ui-release.yml": uiRelease(), "ui-dev.yml": uiDev }, { devDependencies: { "@illustrata/client-sdk": "0.4.0" } });
+    expect(checkClientWorkflows(root, clientRules("1.2.3", uiToolkitVersion(root))).map((p) => p.message)).toStrictEqual([]);
+    const wrong = repo({ "ci.yml": clientCi(), "release.yml": clientRelease(), "ui-ci.yml": uiCi(), "ui-dev.yml": uiDev.replace("      - '!main'\n", "") }, { devDependencies: { "@illustrata/client-sdk": "0.4.0" } });
+    expect(checkClientWorkflows(wrong, clientRules("1.2.3", uiToolkitVersion(wrong))).map((p) => p.message).join("\n")).toMatch(/must run only on a push to main/);
   });
 });

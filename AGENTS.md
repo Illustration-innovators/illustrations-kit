@@ -11,7 +11,7 @@ build prints financial figures. Read this file before changing anything.
 | `src/num.ts`, `src/design.ts` | Bundled into every product's `logic.mjs` | Highest: every release ID, and how numbers round and print |
 | `src/release.ts`, `src/bundle.ts`, `src/runs.ts`, `src/output-names.ts`, `src/response-data.ts`, `src/review.ts` | What a release holds, and its checks | The portal validates the same format strictly |
 | `src/placeholders.ts`, conditions, `caseFor`, `fillRevealedSamples` | Design mode's algorithm | The portal has the same one; both run the shared vectors |
-| `src/publish.ts`, `src/source.ts`, `src/channels.ts`, `.github/workflows/publish-release.yml` | Publishing, and which name and role a branch publishes with | Security |
+| `src/publish.ts`, `src/source.ts`, `src/channels.ts`, `.github/workflows/publish-release.yml`, `.github/workflows/publish-dev.yml` | Publishing, and which name and role a branch publishes with | Security |
 | `src/check-workflows.ts`, `src/doctor.ts`, `src/sync.ts`, `src/import-fence.ts` | What client CI enforces | Can stop every client's CI |
 | `src/layout.ts` | Where products are (`illustrata.productsFolder`) and the import fence's settings | The folder's name is in `logic.mjs`, so in every release ID |
 | `src/testing.ts`, `src/design-suite.ts`, `src/vitest.ts`, `src/types.ts` | What client repositories import | Removing or narrowing anything is breaking |
@@ -123,8 +123,27 @@ never see them.
   ID never equals `main`'s (the portal requires release IDs to be unique
   across names).
 - No new `release.json` field until the portal accepts it, production
-  first. Where the optional `source` object (channel, ref, repository ID,
-  run) would go is written in `src/release.ts` above `MANIFEST_KEYS_1`.
+  first. `source` is written only for Dev builds; the planned `mergedFrom`
+  is not written at all yet (`src/release.ts` above `MANIFEST_KEYS_1`).
+
+The Dev channel, `dev`, is the exception to one channel per branch: every
+other branch publishes `<clientKey>--dev--<productKey>` through
+`publish-dev.yml` (`docs/PUBLISHING.md`, "Dev builds").
+
+- It is asked for with `--channel dev`, the one `--channel` allowed in
+  GitHub Actions; the branch is still `GITHUB_REF`'s, and locally
+  `--branch`. `PREVIEW_CHANNELS` (every known channel but `dev`) is what
+  `preview/<channel>` may name.
+- The branch rule (`devBranchProblem`), its reason texts and its test table
+  are shared word for word with the portal and the UI toolkit. Change them
+  together, never here alone.
+- A Dev release's branch is in `assets/build-source.json` (hashed; only the
+  branch, never a commit, time or run) and in `release.json`'s `source`.
+  Plain and `next` builds must never gain either: `tests/golden.ts`
+  (`GOLDEN`, `GOLDEN_NEXT`) and `tests/dev.test.ts` check.
+- Refs, branch names and commit titles reach a workflow script only
+  through `env`, never through `${{ }}` in `run`; the tests check every one
+  of the kit's workflows. Scripts of the Dev workflow never print the ref.
 
 ### No product or client code
 
@@ -143,7 +162,8 @@ requests.
 - Pin every action to a full commit SHA with a `# vX.Y.Z` comment. Write
   YAML in block style. No secrets, no workflow-level permissions.
 - `id-token: write` only on the publish jobs (`publish` and
-  `publish-preview` of `publish-release.yml`, and the npm one). Each may run exactly the
+  `publish-preview` of `publish-release.yml`, `publish` of
+  `publish-dev.yml`, and the npm one). Each may run exactly the
   lines `tests/workflows.test.ts` lists. Change the list together with the
   job, and read the change as a security change.
 - The publish job of `publish-release.yml` builds from its own checkout with

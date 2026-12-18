@@ -94,14 +94,16 @@ also holds screens".
 
 ## Workflows
 
-Client repositories call two reusable workflows of this repository at the
+Client repositories call the reusable workflows of this repository at the
 tag of their installed kit:
 [`client-ci.yml`](.github/workflows/client-ci.yml) (no AWS access) and
-[`publish-release.yml`](.github/workflows/publish-release.yml).
+[`publish-release.yml`](.github/workflows/publish-release.yml), and, for
+Dev builds, [`publish-dev.yml`](.github/workflows/publish-dev.yml).
 [docs/PUBLISHING.md](docs/PUBLISHING.md) says what they do and why.
 `check-workflows` also accepts the UI toolkit's `client-ci.yml` and
 `publish-release.yml` at the installed UI toolkit's tag (a publish call only
-in a file run on a push to `main`, or to `main` and `preview/**`, and by
+in a file run on a push to `main`, or to `main` and `preview/**`, or to the
+Dev branches, and by
 hand, and never given a `DEFINITION_*` variable), without reading their
 other inputs, and refuses every other reusable workflow.
 
@@ -116,6 +118,18 @@ branch, never from an input. Production refuses every channel name.
 Locally, `--channel next`. [docs/PUBLISHING.md](docs/PUBLISHING.md),
 "Channels"; the callers are in
 [docs/CLIENT_REPO_SETUP.md](docs/CLIENT_REPO_SETUP.md), "Release channels".
+
+**Dev builds.** Every push to any other branch can publish every product to
+staging as `<clientKey>--dev--<productKey>`, for that branch, through
+[`publish-dev.yml`](.github/workflows/publish-dev.yml), environment
+`staging-dev` and role `DEFINITION_DEV_PUBLISH_ROLE_ARN` (without it, a
+notice and nothing else). Branch, then build, then in the staging portal
+"Switch to branch…" on the client's Dev tool; merge to `main` when the work
+is approved. Each branch has its own release ID (the branch is in
+`assets/build-source.json`); pushing again with nothing changed says "Same
+as build N". [docs/PUBLISHING.md](docs/PUBLISHING.md), "Dev builds"; the
+caller is in [docs/CLIENT_REPO_SETUP.md](docs/CLIENT_REPO_SETUP.md), "Dev
+builds".
 
 ## Versions
 

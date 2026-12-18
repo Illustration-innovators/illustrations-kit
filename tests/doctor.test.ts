@@ -334,7 +334,94 @@ describe("doctor --online", () => {
       expect(run.stdout).toMatch(/Definition keys: sample-carrier--next--sample-document/);
       const refused = illustrations(channelRoot, ["doctor", "--channel", "beta"]);
       expect(refused.status).toBe(1);
-      expect(refused.stderr).toMatch(/"beta" is not a known release channel \(known: next\)/);
+      expect(refused.stderr).toMatch(/"beta" is not a known release channel \(known: next, dev\)/);
+    });
+  });
+
+  describe("with Dev builds", () => {
+    const devRoot = clientRepository();
+    const caller = readFileSync(join(devRoot, ".github/workflows/release.yml"), "utf8");
+    const version = /publish-release\.yml@(v[^\s]+)/.exec(caller)![1]!;
+    writeFileSync(
+      join(devRoot, ".github/workflows/pdf-dev.yml"),
+      `name: PDF Dev
+on:
+  push:
+    branches:
+      - '**'
+      - '!main'
+      - '!preview/**'
+      - '!gh-readonly-queue/**'
+      - '!dependabot/**'
+      - '!renovate/**'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  dev-release:
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
+    uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-dev.yml@${version}
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      dev-role-arn: \${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }}
+      aws-region: \${{ vars.DEFINITION_AWS_REGION }}
+      bucket: \${{ vars.DEFINITION_BUCKET }}
+`,
+    );
+    const dev = `gh api repos/${SOURCE_REPOSITORY}/environments/staging-dev`;
+    const right = {
+      [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: [...PUBLISH_VARIABLES, "DEFINITION_DEV_PUBLISH_ROLE_ARN"].join("\n"),
+      [`gh api --paginate repos/${SOURCE_REPOSITORY}/environments --jq`]: "npm\nstaging-candidates\nstaging-dev\n",
+      [`${dev}/deployment-branch-policies`]: JSON.stringify({ branch_policies: [{ name: "*", type: "branch" }, { name: "**/*", type: "branch" }] }),
+      [dev]: JSON.stringify({ deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } }),
+    };
+    const devOnline = (changes: Record<string, string | Error> = {}) => onlineChecks(devRoot, github({ ...right, ...changes }));
+
+    it("passes the offline checks", async () => {
+      expect(await missing(devRoot)).toStrictEqual([]);
+    });
+
+    it("checks staging-dev, limited to the branch patterns * and **/*, and notes a missing Dev role variable", () => {
+      const results = devOnline();
+      expect(results.filter((r) => r.status !== "ok")).toStrictEqual([]);
+      expect(results.map((r) => r.message)).toContain("Environment staging-dev is limited to *, **/*");
+      expect(results.map((r) => r.message)).toContain("Variable DEFINITION_DEV_PUBLISH_ROLE_ARN exists");
+      const without = devOnline({ [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: PUBLISH_VARIABLES.join("\n") });
+      expect(without.filter((r) => r.status === "missing")).toStrictEqual([]);
+      expect(without.filter((r) => r.status === "info").map((r) => r.message)).toStrictEqual([expect.stringMatching(/^Variable DEFINITION_DEV_PUBLISH_ROLE_ARN does not exist, so branch pushes publish no Dev build/)]);
+      const failing = (changes: Record<string, string | Error>) => devOnline(changes).filter((r) => r.status === "missing").map((r) => r.message);
+      expect(failing({ [`gh api --paginate repos/${SOURCE_REPOSITORY}/environments --jq`]: "staging-candidates\n" })).toStrictEqual([
+        "Environment staging-dev does not exist. Create it, limited to *, **/*, before the Dev publishing role exists: GitHub creates an unprotected one on first use",
+      ]);
+      const policies = (...p: [string, string][]) => ({ [`${dev}/deployment-branch-policies`]: JSON.stringify({ branch_policies: p.map(([name, type]) => ({ name, type })) }) });
+      for (const p of [[["*", "branch"]], [["*", "branch"], ["**/*", "branch"], ["v*", "tag"]], [["*", "branch"], ["**/*", "tag"]], [["**", "branch"]]] as [string, string][][]) {
+        expect(failing(policies(...p)), JSON.stringify(p)).toStrictEqual([expect.stringMatching(/^Environment staging-dev must allow deployments from the branch \* and the branch \*\*\/\* only \(selected branches\); it allows /)]);
+      }
+    });
+
+    it("notes a missing staging-dev while the Dev role variable is unset, and fails once it is set; wrong patterns always fail", () => {
+      const vars = { [`gh api --paginate repos/${SOURCE_REPOSITORY}/actions/variables --jq .variables[].name`]: PUBLISH_VARIABLES.join("\n") };
+      const noEnv = { [`gh api --paginate repos/${SOURCE_REPOSITORY}/environments --jq`]: "staging-candidates\n" };
+      const unset = devOnline({ ...vars, ...noEnv });
+      expect(unset.filter((r) => r.status === "missing")).toStrictEqual([]);
+      expect(unset.filter((r) => r.status === "info").map((r) => r.message)).toContain(
+        "Environment staging-dev does not exist yet. Create it, limited to *, **/*, before the Dev publishing role exists and before DEFINITION_DEV_PUBLISH_ROLE_ARN is set",
+      );
+      expect(devOnline(noEnv).filter((r) => r.status === "missing").map((r) => r.message)).toStrictEqual([
+        "Environment staging-dev does not exist. Create it, limited to *, **/*, before the Dev publishing role exists: GitHub creates an unprotected one on first use",
+      ]);
+      const wrong = devOnline({ ...vars, [`${dev}/deployment-branch-policies`]: JSON.stringify({ branch_policies: [{ name: "*", type: "branch" }] }) });
+      expect(wrong.filter((r) => r.status === "missing").map((r) => r.message)).toStrictEqual([expect.stringMatching(/^Environment staging-dev must allow deployments from the branch \* and the branch \*\*\/\* only/)]);
+    });
+
+    it("does not ask for the Dev set-up without a Dev caller", () => {
+      expect(online().map((r) => r.message).join("\n")).not.toMatch(/staging-dev|DEFINITION_DEV/);
+    });
+
+    it("prints the Dev definition keys of a branch", async () => {
+      const run = illustrations(devRoot, ["doctor", "--channel", "dev", "--branch", "fix-rounding"]);
+      expect(run.stdout).toMatch(/Channel: dev, names <clientKey>--dev--<productKey> for branch fix-rounding \(--channel dev --branch fix-rounding\)\. Definition keys: sample-carrier--dev--sample-document/);
     });
   });
 

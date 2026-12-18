@@ -1,0 +1,289 @@
+# Reusable workflow: publishes every product's Dev build to the staging
+# definitions bucket, from a push to any branch but main, preview/**, the
+# merge queue's (gh-readonly-queue/**) and the dependency bots'
+# (the Dev channel, src/channels.ts). Each product is published under
+# <clientKey>--dev--<productKey>; the branch is in the release
+# (assets/build-source.json, hashed, and release.json's source), so each
+# branch has its own release ID and the same branch built again keeps its
+# own. In the staging portal, a Dev tool's "Switch to branch..." then picks
+# the branch. A client's illustrations repository calls it from a workflow
+# file of its own, at the tag of its installed kit
+# (npx --no-install illustrations check-workflows holds the caller to this
+# form):
+#
+#   on:
+#     push:
+#       branches:
+#         - '**'
+#         - '!main'
+#         - '!preview/**'
+#         - '!gh-readonly-queue/**'
+#         - '!dependabot/**'
+#         - '!renovate/**'
+#     workflow_dispatch:
+#   permissions: {}
+#   jobs:
+#     dev-release:
+#       if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
+#       uses: Illustration-innovators/illustrations-kit/.github/workflows/publish-dev.yml@v<version>
+#       permissions:
+#         contents: read
+#         id-token: write
+#       with:
+#         dev-role-arn: ${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }}
+#         aws-region: ${{ vars.DEFINITION_AWS_REGION }}
+#         bucket: ${{ vars.DEFINITION_BUCKET }}
+#
+# No path filters: every push publishes every product, the unchanged ones
+# too (they are found already there, "Same as build N"), so a switch to the
+# branch always finds a release of every product. main and preview/**
+# publish through publish-release.yml, which this workflow does not change.
+#
+# Until the repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN exists the
+# Dev jobs are skipped and one job says so with a notice; nothing fails, so
+# a repository can add this caller before its Dev role exists. A publish
+# whose branch moved on or was deleted (on merge, say) while it ran ends
+# green with a notice and publishes nothing.
+#
+# The jobs run only for a push or a manual run on a branch of the caller's
+# own repository (not a fork) that is not main and not under preview/. A
+# tag, a pull request and a fork never publish. The kit's commands check the
+# branch name again with the portal's rule (1 to 200 characters, no
+# control, format or direction characters) and fail on one it refuses,
+# before the role is assumed.
+#
+# A newer push to the same branch cancels this run's checks and build (the
+# test job), never a publish that has started: the publish job waits for
+# the one before it. The publish job builds its own release from its own
+# checkout of the commit, installed with install scripts off, publishes only
+# if its commit is still the head of its branch, and checks everything before
+# the step that assumes the role. As in publish-release.yml its
+# id-token: write covers every one of its steps, which is why the kit's
+# tests allow it only the run lines it has. Its environment, staging-dev,
+# must exist before the Dev role does, limited to branches by the patterns
+# * and **/* (no tags); the Dev role trusts that environment only and may
+# write only <clientKey>--dev--* names. Branch names, refs and commit titles
+# reach a script only through env, never through an expression in the
+# script. No secrets are used.
+#
+# Optional inputs, for the test job only: typecheck-command and
+# test-command, as in client-ci.yml.
+name: Publish Dev illustration releases
+
+on:
+  workflow_call:
+    inputs:
+      dev-role-arn:
+        description: The repository's Dev publishing role (DEFINITION_DEV_PUBLISH_ROLE_ARN). Empty skips Dev publishing with a notice.
+        type: string
+        default: ""
+      aws-region:
+        description: The bucket's region (DEFINITION_AWS_REGION).
+        type: string
+        required: true
+      bucket:
+        description: The staging definitions bucket (DEFINITION_BUCKET).
+        type: string
+        required: true
+      # Only the test job reads these two. The publish job, which can hold
+      # AWS credentials, never does: it runs only its allowlisted lines.
+      typecheck-command:
+        description: The repository's type check. A repository that also holds screens passes its PDF side's, for example npm run pdf:typecheck. Empty or spaces mean the default.
+        type: string
+        default: npm run typecheck
+      test-command:
+        description: The repository's tests. A repository that also holds screens passes its PDF side's, for example npm run pdf:test. Empty or spaces mean the default.
+        type: string
+        default: npm test
+
+permissions: {}
+
+jobs:
+  # Says why nothing is published while the Dev role variable is not set.
+  not-set-up:
+    name: Dev publishing is not set up
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && inputs.dev-role-arn == ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: echo "::notice title=Dev build not published::This workflow passes no dev-role-arn, or the repository variable DEFINITION_DEV_PUBLISH_ROLE_ARN it passes is empty, so no Dev build was checked or published. Create the environment staging-dev and the Dev role first, then set the variable (the kit's docs/PUBLISHING.md, Dev builds)."
+
+  test:
+    name: Set-up, type check, tests and design mode (Dev)
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && inputs.dev-role-arn != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !github.event.repository.fork && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # A newer push to the branch cancels these checks.
+    concurrency:
+      group: illustrations-kit-dev-test-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      # The release target, from the branch alone, before any repository
+      # code runs. A check against mistakes, not the boundary (the Dev
+      # role's trust in staging-dev and that environment's branch rule
+      # are). The kit's commands check the branch name in full. Nothing
+      # here prints the ref: it may hold characters the logs must not show.
+      - name: Release target
+        env:
+          DEV_ROLE_ARN: ${{ inputs.dev-role-arn }}
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/preview/*)
+              echo "main and preview/** do not publish Dev builds; publish-release.yml publishes them." >&2
+              exit 1
+              ;;
+            refs/heads/*) ;;
+            *)
+              echo "Only a branch publishes a Dev build; this run is not for a branch." >&2
+              exit 1
+              ;;
+          esac
+          case "$DEV_ROLE_ARN" in
+            *-dev) ;;
+            *) echo "dev-role-arn must name the repository's Dev publishing role (its name ends in -dev)." >&2; exit 1 ;;
+          esac
+          echo "Publishing Dev names, <clientKey>--dev--<productKey>, from this branch (job publish, environment staging-dev)."
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install Typst 0.15.1
+        run: bash node_modules/@illustrata/illustrations-kit/scripts/install-typst.sh
+      # Includes the workflow rules and the branch name's.
+      - name: Set-up
+        run: npx --no-install illustrations doctor --channel dev
+      - name: Type check (typecheck-command)
+        env:
+          TYPECHECK_COMMAND: ${{ inputs.typecheck-command }}
+        run: |
+          command="$TYPECHECK_COMMAND"
+          if [ -z "${command//[[:space:]]/}" ]; then command="npm run typecheck"; fi
+          echo "> $command"
+          bash -eo pipefail -c "$command"
+      - name: Tests (test-command)
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          command="$TEST_COMMAND"
+          if [ -z "${command//[[:space:]]/}" ]; then command="npm test"; fi
+          echo "> $command"
+          bash -eo pipefail -c "$command"
+      # Prints design mode for every saved case, which the publish job, with
+      # no Typst, cannot.
+      - name: Build the Dev releases, design mode printed
+        run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --channel dev
+
+  publish:
+    name: Build, check and publish Dev releases to staging
+    needs: test
+    if: vars.DEFINITION_PUBLISH_ENABLED == 'true' && inputs.dev-role-arn != '' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !github.event.repository.fork && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')
+    runs-on: ubuntu-latest
+    environment: staging-dev
+    permissions:
+      contents: read
+      id-token: write
+    # One publish per branch at a time; a newer push waits, and never
+    # cancels one that has started.
+    concurrency:
+      group: illustrations-kit-dev-publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      # A re-run of an old run, or a run that a later push overtook or whose
+      # branch was deleted (on merge, say), publishes nothing and ends green
+      # with a notice. The branch's head is asked of GitHub before anything
+      # is checked out, so the answer is the branch as it is now, not as
+      # the checkout fetched it. The repository is read first, so that a
+      # 404 for the branch means the branch is gone and not that the token
+      # cannot see the repository. Any other failure fails the job. Every
+      # later step runs only when this one says publish=true. No repository
+      # code runs here, and the branch is never printed: it may hold
+      # characters the logs must not show.
+      - name: Stop unless this commit is the head of its branch
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main | refs/heads/preview/*) echo "main and preview/** do not publish Dev builds." >&2; exit 1 ;;
+            refs/heads/*) branch="${GITHUB_REF#refs/heads/}" ;;
+            *) echo "Only a branch publishes a Dev build; this run is not for a branch." >&2; exit 1 ;;
+          esac
+          if ! gh api "repos/$GITHUB_REPOSITORY" --jq .id > /dev/null; then
+            echo "GitHub did not answer for this repository, so whether the branch still exists is unknown. Not publishing." >&2
+            exit 1
+          fi
+          encoded="$(jq -rn --arg b "$branch" '$b | @uri | gsub("%2F"; "/")')"
+          errors="$(mktemp)"
+          if head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$encoded" --jq .object.sha 2> "$errors")"; then
+            if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "GitHub's answer for the branch is not a commit. Not publishing." >&2
+              exit 1
+            fi
+          elif grep -q "(HTTP 404)" "$errors"; then
+            echo "::notice title=Dev build not published::This run's branch no longer exists (deleted, for example on merge). Nothing was published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            echo "GitHub did not answer for the branch (not a 404), so whether it moved on is unknown. Not publishing." >&2
+            exit 1
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch's head publishes. Nothing was published."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      # The run's commit only: the build reads HEAD, the working tree and
+      # the commit's message, never other history.
+      - if: steps.head.outputs.publish == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - if: steps.head.outputs.publish == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      # No install scripts run on a runner that is about to hold AWS
+      # credentials.
+      - if: steps.head.outputs.publish == 'true'
+        run: npm ci --ignore-scripts
+      # The kit reads the branch from GITHUB_REF and refuses one the Dev
+      # rule refuses. Every product is built, changed or not.
+      - name: Build the Dev releases from this checkout
+        if: steps.head.outputs.publish == 'true'
+        run: npx --no-install illustrations build-release --out "$RUNNER_TEMP/releases" --skip-design-print --channel dev
+      - name: Check the releases as the publisher does
+        if: steps.head.outputs.publish == 'true'
+        run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --check --channel dev
+      - name: Check the inputs
+        if: steps.head.outputs.publish == 'true'
+        env:
+          DEV_ROLE_ARN: ${{ inputs.dev-role-arn }}
+          AWS_REGION_NAME: ${{ inputs.aws-region }}
+          BUCKET: ${{ inputs.bucket }}
+        run: |
+          missing=""
+          [ -n "$DEV_ROLE_ARN" ] || missing="$missing DEFINITION_DEV_PUBLISH_ROLE_ARN"
+          [ -n "$AWS_REGION_NAME" ] || missing="$missing DEFINITION_AWS_REGION"
+          [ -n "$BUCKET" ] || missing="$missing DEFINITION_BUCKET"
+          if [ -n "$missing" ]; then
+            echo "Repository variables not set:$missing" >&2
+            exit 1
+          fi
+      - if: steps.head.outputs.publish == 'true'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ inputs.dev-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+      # Writes what to do next, or "Same as build N", to the run's summary.
+      - name: Publish
+        if: steps.head.outputs.publish == 'true'
+        env:
+          DEFINITION_BUCKET: ${{ inputs.bucket }}
+        run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev

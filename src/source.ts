@@ -66,3 +66,23 @@ export function checkSourceRepository(sourceRepository: string, expected: string
     `sourceRepository is ${sourceRepository}, but this is ${expected}. Set "illustrata": { "sourceRepository": "${expected}" } in package.json: release.json is written once, so a release published with the wrong repository cannot be corrected.`,
   );
 }
+
+/** For a later "which branch did this main build come from": the merged
+ *  branch's commit, the second parent of `commit` when it is a merge of
+ *  exactly two parents; null for any other commit, and in a shallow clone,
+ *  where git shows the cut-off commit with no parents (the publish job
+ *  fetches the full history). Information only.
+ *
+ *  Not written into release.json yet: the portal refuses keys it does not
+ *  know at the top level of a definition release.json (src/release.ts,
+ *  above MANIFEST_KEYS_1). The agreed field is an optional top-level
+ *  mergedFrom: { commit: <40 hex>, ref?: "refs/heads/<branch>" } on a main
+ *  build, opt-in, never in source, build or a hashed file; the portal must
+ *  list it among its allowed keys, and leave it out when an earlier
+ *  release.json is compared, before the kit writes it. */
+export function mergedBranchCommit(repoRoot: string, commit: string): string | null {
+  if (!COMMIT.test(commit)) return null;
+  const line = git(repoRoot, ["rev-list", "--parents", "-n", "1", commit]);
+  const ids = line ? line.split(/\s+/) : [];
+  return ids.length === 3 && ids[0] === commit && COMMIT.test(ids[2]!) ? ids[2]! : null;
+}

@@ -26,7 +26,11 @@
      only, and, for release channels (src/channels.ts), on main and
      preview/** too; a publish caller of the second shape also passes
      preview-role-arn, exactly ${{ vars.DEFINITION_PREVIEW_PUBLISH_ROLE_ARN }};
-   - calls both at the installed kit's tag, v<version>;
+   - may also call publish-dev.yml, the Dev channel's, from one workflow
+     file of its own, on a push to every other branch (DEV_BRANCHES, no
+     path filter) and optionally by hand, passing dev-role-arn exactly
+     ${{ vars.DEFINITION_DEV_PUBLISH_ROLE_ARN }};
+   - calls them at the installed kit's tag, v<version>;
    - may also call the UI toolkit's (@illustrata/client-sdk) two documented
      reusable workflows, client-ci.yml and publish-release.yml (UI_WORKFLOWS),
      at the installed UI toolkit's tag, from as many jobs as it likes, so
@@ -36,8 +40,9 @@
      be given a DEFINITION_* variable (the PDF side's role, region, bucket
      or switch). The rest checked: the call's ref, its job's keys, its
      permissions (no secrets, no id-token on the CI call), and a publish
-     call's file runs only on a push to main (or to main and preview/**)
-     and, optionally, by hand;
+     call's file runs only on a push to main (or to main and preview/**,
+     or to the Dev channel's branches, DEV_BRANCHES) and, optionally, by
+     hand;
    - calls no other reusable workflow;
    - has no other job that can hold cloud credentials (id-token: write,
      configure-aws-credentials or role-to-assume).
@@ -77,8 +82,8 @@ import { join } from "node:path";
 import { readPackageJson } from "./root.ts";
 import { isMap, isScalar, isSeq, LineCounter, parseAllDocuments, visit, type Document, type Node, type Pair, type YAMLMap } from "yaml";
 import { isObject } from "./json.ts";
-import { CLIENT_CI_WORKFLOW, EXACT_VERSION, PUBLISH_WORKFLOW, workflowRef } from "./package.ts";
-import { MAIN_BRANCH, PREVIEW_BRANCH_FILTER, PREVIEW_ROLE_VARIABLE } from "./channels.ts";
+import { CLIENT_CI_WORKFLOW, DEV_PUBLISH_WORKFLOW, EXACT_VERSION, PUBLISH_WORKFLOW, workflowRef } from "./package.ts";
+import { DEV_ROLE_VARIABLE, MAIN_BRANCH, PREVIEW_BRANCH_FILTER, PREVIEW_ROLE_VARIABLE } from "./channels.ts";
 
 export interface WorkflowProblem {
   file: string;
@@ -129,7 +134,7 @@ export const UI_WORKFLOWS: readonly { workflow: string; credentials: boolean }[]
  *  its own message. */
 const UI_CALLER_KEYS = new Set(["name", "if", "needs", "uses", "with", "permissions", "strategy", "concurrency"]);
 
-const ALLOWED_CALLS = "only the kit's client-ci.yml and publish-release.yml, and the UI toolkit's (@illustrata/client-sdk) client-ci.yml and publish-release.yml, may be called";
+const ALLOWED_CALLS = "only the kit's client-ci.yml, publish-release.yml and publish-dev.yml, and the UI toolkit's (@illustrata/client-sdk) client-ci.yml and publish-release.yml, may be called";
 
 /** The UI toolkit version the repository has: the installed copy's
  *  (node_modules at the root), else package.json's exact pin; null when
@@ -279,11 +284,16 @@ export const COMMAND_INPUTS: readonly string[] = ["typecheck-command", "test-com
  *  on the release channels' preview branches (src/channels.ts). */
 const MAIN_ONLY = [MAIN_BRANCH];
 const WITH_PREVIEW = [MAIN_BRANCH, PREVIEW_BRANCH_FILTER];
+/** The push branches of a Dev caller: every branch but main, the preview
+ *  branches, the merge queue's and the dependency bots', in this order. */
+export const DEV_BRANCHES: readonly string[] = ["**", `!${MAIN_BRANCH}`, `!${PREVIEW_BRANCH_FILTER}`, "!gh-readonly-queue/**", "!dependabot/**", "!renovate/**"];
 
 /** The publish caller's inputs, and the one a caller on preview branches adds. */
 const PUBLISH_INPUTS = { "role-arn": "${{ vars.DEFINITION_PUBLISH_ROLE_ARN }}", "aws-region": "${{ vars.DEFINITION_AWS_REGION }}", bucket: "${{ vars.DEFINITION_BUCKET }}" };
 export const PREVIEW_ROLE_INPUT = "preview-role-arn";
 const PREVIEW_PUBLISH_INPUTS = { ...PUBLISH_INPUTS, [PREVIEW_ROLE_INPUT]: `\${{ vars.${PREVIEW_ROLE_VARIABLE} }}` };
+/** The Dev caller's inputs. */
+const DEV_PUBLISH_INPUTS = { "dev-role-arn": `\${{ vars.${DEV_ROLE_VARIABLE} }}`, "aws-region": PUBLISH_INPUTS["aws-region"], bucket: PUBLISH_INPUTS.bucket };
 
 const CALLERS: readonly CallerForm[] = [
   {
@@ -323,6 +333,25 @@ const CALLERS: readonly CallerForm[] = [
     optional: {},
     body: {
       if: "vars.DEFINITION_PUBLISH_ENABLED == 'true'",
+      permissions: { contents: "read", "id-token": "write" },
+    },
+  },
+  {
+    workflow: DEV_PUBLISH_WORKFLOW,
+    job: "dev-release",
+    // Every push to every other branch, with no path filter, so that every
+    // product has a release for every branch head; and no concurrency,
+    // which the called workflow has per job.
+    shapes: [
+      { on: { push: { branches: DEV_BRANCHES }, workflow_dispatch: null }, inputs: DEV_PUBLISH_INPUTS },
+      { on: { push: { branches: DEV_BRANCHES } }, inputs: DEV_PUBLISH_INPUTS },
+    ],
+    top: { permissions: {} },
+    optional: {},
+    body: {
+      // The Dev caller's condition also keeps a manual run on main or a
+      // preview branch from starting (the called workflow refuses them too).
+      if: "vars.DEFINITION_PUBLISH_ENABLED == 'true' && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/preview/')",
       permissions: { contents: "read", "id-token": "write" },
     },
   },
@@ -470,14 +499,14 @@ const UI_INPUT_VARIABLE = /^\$\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}$/;
  *  kit's own publish caller: a push to main, or to main and the release
  *  channels' preview branches, and optionally a manual run (whose branch
  *  the environments' rules limit). */
-const UI_PUBLISH_TRIGGERS = [{ push: { branches: MAIN_ONLY } }, { push: { branches: WITH_PREVIEW } }];
+const UI_PUBLISH_TRIGGERS = [{ push: { branches: MAIN_ONLY } }, { push: { branches: WITH_PREVIEW } }, { push: { branches: DEV_BRANCHES } }];
 
 function uiPublishTriggerProblems(doc: Document, root: YAMLMap, uses: Node): { at: Node; message: string }[] {
   const on = get(root, "on");
   const found: unknown = on?.toJS(doc) ?? null;
   const rest = isObject(found) ? Object.fromEntries(Object.entries(found).filter(([k, v]) => !(k === "workflow_dispatch" && v === null))) : found;
   if (UI_PUBLISH_TRIGGERS.some((t) => sortedText(rest) === sortedText(t))) return [];
-  return [{ at: on ?? uses, message: `a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and ${PREVIEW_BRANCH_FILTER} (branches: - main - ${PREVIEW_BRANCH_FILTER}), and may add workflow_dispatch; nothing else` }];
+  return [{ at: on ?? uses, message: `a workflow that calls the UI toolkit's publish-release.yml must run only on a push to main (on: push: branches: - main), or to main and ${PREVIEW_BRANCH_FILTER} (branches: - main - ${PREVIEW_BRANCH_FILTER}), or to the Dev branches (branches: ${DEV_BRANCHES.map((b) => `- '${b}'`).join(" ")}), and may add workflow_dispatch; nothing else` }];
 }
 
 /* ---------- the check ---------- */
@@ -716,12 +745,25 @@ export function checkClientWorkflows(repoRoot: string, rules: WorkflowRules = cl
   if (names.length === 0) return [{ file: folder, line: 0, message: "no workflow files found" }];
   const files = names.map((name) => ({ file: `${folder}/${name}`, source: readFileSync(join(dir, name), "utf8") }));
   const problems = files.flatMap(({ file, source }) => checkWorkflow(file, source, rules));
-  for (const workflow of [CLIENT_CI_WORKFLOW, PUBLISH_WORKFLOW]) {
+  for (const workflow of [CLIENT_CI_WORKFLOW, PUBLISH_WORKFLOW, DEV_PUBLISH_WORKFLOW]) {
     const calls = files.flatMap(({ source }) => jobCalls(source)).filter((target) => target.startsWith(`${workflow}@`)).length;
     const name = workflow.slice(workflow.lastIndexOf("/") + 1);
+    // publish-dev.yml is optional: at most one job calls it.
+    if (workflow === DEV_PUBLISH_WORKFLOW) {
+      if (calls > 1) problems.push({ file: folder, line: 0, message: `${calls} jobs call the kit's ${name}; at most one may (the kit's docs/CLIENT_REPO_SETUP.md)` });
+      continue;
+    }
     if (calls !== 1) problems.push({ file: folder, line: 0, message: `${calls === 0 ? "no job calls" : `${calls} jobs call`} the kit's ${name}; exactly one must (the kit's docs/CLIENT_REPO_SETUP.md)` });
   }
   return problems;
+}
+
+/** True when a job calls the kit's publish-dev.yml, so the repository
+ *  needs the Dev environment and role variable. */
+export function publishCallerDev(repoRoot: string): boolean {
+  const dir = join(repoRoot, ".github", "workflows");
+  const names = existsSync(dir) ? readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)) : [];
+  return names.some((name) => jobCalls(readFileSync(join(dir, name), "utf8")).some((target) => target.startsWith(`${DEV_PUBLISH_WORKFLOW}@`)));
 }
 
 /** True when the job that calls the kit's publish-release.yml is in a file

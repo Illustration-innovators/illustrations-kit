@@ -20,9 +20,11 @@
 
    Release channels (src/channels.ts): build-release, publish and doctor
    take --channel <name> to build or check a channel's names
-   (<clientKey>--<channel>--<productKey>) locally. In GitHub Actions the
-   channel comes only from the run's branch (GITHUB_REF), and --channel is
-   refused. Each prints the channel it uses.
+   (<clientKey>--<channel>--<productKey>) locally, and a Dev build's branch
+   with --channel dev --branch <name>. In GitHub Actions the channel comes
+   only from the run's branch (GITHUB_REF), and --channel is refused but for
+   --channel dev, which builds Dev names for the run's branch. Each prints
+   the channel it uses.
 
    What the publish job runs, build-release --skip-design-print and publish,
    loads no npm package but esbuild, TypeScript and (to build) tsx. So the
@@ -33,7 +35,7 @@
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import type { CheckResult } from "./doctor.ts";
-import { channelLine, commandChannel, type ChannelChoice } from "./channels.ts";
+import { channelLine, commandChannel, DEV_CHANNEL, stripRefused, type ChannelChoice } from "./channels.ts";
 import { approveFixtures } from "./fixtures.ts";
 import { productPath, productsFolderOf } from "./layout.ts";
 import { EXACT_VERSION, KIT_NAME, KIT_VERSION } from "./package.ts";
@@ -49,6 +51,7 @@ import {
   productDirFor,
   verifyReleaseDir,
   type BuildInfo,
+  type ReleaseSource,
 } from "./release.ts";
 import { syncRepository } from "./sync.ts";
 import { onlyProductKey, optionArgs, parseArgs, printTarget, productsFor, toolTargets } from "./targets.ts";
@@ -60,9 +63,10 @@ export const USAGE = `${KIT_NAME} ${KIT_VERSION}
 Usage: npx --no-install illustrations <command> [--root <repository folder>]
 
 Products
-  build-release [productKey] [--out <dir>] [--skip-design-print] [--channel <name>]
+  build-release [productKey] [--out <dir>] [--skip-design-print] [--channel <name> [--branch <name>]]
       Build and verify dist/releases/<definitionKey>/<releaseId>/ (or under --out);
-      --channel builds a release channel's names, <clientKey>--<channel>--<productKey>
+      --channel builds a release channel's names, <clientKey>--<channel>--<productKey>;
+      --channel dev --branch <name> a Dev build of that branch
   approve-fixtures [productKey]
       Run every saved case and write its approved model, fixtures/<case>.model.json
   print [productKey] <case> [--document <name>] [--out <file.pdf>] [--png <dir>] [--design]
@@ -79,7 +83,7 @@ Products
 Releases
   verify-release <releaseDir>
       Check a built release folder against its release.json
-  publish <releasesDir> (--bucket <name> | --check) [--channel <name>]
+  publish <releasesDir> (--bucket <name> | --check) [--channel <name> [--branch <name>]]
       Publish every release in the folder, or only check them
 
 Repository
@@ -87,23 +91,50 @@ Repository
   template-guard [--template]     No product keeps the template's client key
   sync [--strict]                 Update the workflow tags and AGENTS.md's shared section
                                   to the installed kit; --strict only checks
-  doctor [--online] [--template] [--channel <name>]
+  doctor [--online] [--template] [--channel <name> [--branch <name>]]
                                   Check the whole set-up; --online asks npm and GitHub too
   upgrade <version>               Install exactly that kit version, then sync`;
 
+/** A build's summary from its commit message: the title (for a pull
+ *  request's merge commit, the first line of its body), white space and
+ *  controls as single spaces, trimmed, at most 200 characters. For a Dev
+ *  build the characters the Dev rule refuses are removed as well
+ *  (src/channels.ts), and none is left by cutting at 200, so a commit
+ *  title with one never fails the run; other builds are unchanged. */
+export function buildSummary(message: string, dev: boolean): string {
+  const [subject = "", ...body] = message.split(/\r?\n/);
+  const title = /^Merge pull request #[1-9]\d* from .+$/.test(subject.trim()) ? (body.find((l) => l.trim()) ?? subject) : subject;
+  if (!dev) return title.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 200).trimEnd() || "(no commit message)";
+  const spaced = title.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ");
+  const kept = stripRefused(spaced).replace(/ {2,}/g, " ").trim();
+  return stripRefused(kept.slice(0, 200)).trimEnd() || "(no commit message)";
+}
+
 /** CI build details, as the client SDK records them. Only in GitHub Actions. */
-function buildInfo(repoRoot: string, commit: string | null): BuildInfo | undefined {
+function buildInfo(repoRoot: string, commit: string | null, dev: boolean): BuildInfo | undefined {
   if (process.env.GITHUB_ACTIONS !== "true") return undefined;
   const number = process.env.GITHUB_RUN_NUMBER ?? "";
   const runId = process.env.GITHUB_RUN_ID ?? "";
   if (!/^[1-9]\d*$/.test(number) || !/^[1-9]\d{0,19}$/.test(runId)) throw new Error("GITHUB_RUN_NUMBER or GITHUB_RUN_ID is not set correctly");
   const message = commit ? (git(repoRoot, ["log", "-1", "--format=%B", commit]) ?? "") : "";
-  const [subject = "", ...body] = message.split(/\r?\n/);
-  const title = /^Merge pull request #[1-9]\d* from .+$/.test(subject.trim()) ? (body.find((l) => l.trim()) ?? subject) : subject;
-  const summary = title.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 200).trimEnd() || "(no commit message)";
+  const summary = buildSummary(message, dev);
   // Whole seconds, as the format's example: 2026-11-17T00:00:00Z
   const builtAt = `${new Date().toISOString().slice(0, 19)}Z`;
   return { number: Number(number), runId, builtAt, summary };
+}
+
+/** A Dev build's release.json source, from GitHub Actions' run (the
+ *  portal's form, ReleaseSource). None outside GitHub Actions or for any
+ *  other build. */
+export function devSourceInfo(channel: ChannelChoice, env: NodeJS.ProcessEnv = process.env): ReleaseSource | undefined {
+  if (env.GITHUB_ACTIONS !== "true" || channel.channel !== DEV_CHANNEL || channel.ref === undefined) return undefined;
+  const repositoryId = env.GITHUB_REPOSITORY_ID ?? "";
+  const runId = env.GITHUB_RUN_ID ?? "";
+  const runAttempt = env.GITHUB_RUN_ATTEMPT ?? "";
+  if (!/^[1-9]\d{0,15}$/.test(repositoryId) || !/^[1-9]\d{0,19}$/.test(runId) || !/^[1-9]\d{0,3}$/.test(runAttempt)) {
+    throw new Error("GITHUB_REPOSITORY_ID, GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is not set correctly");
+  }
+  return { channel: DEV_CHANNEL, ref: channel.ref, repositoryId: Number(repositoryId), runId, runAttempt: Number(runAttempt) };
 }
 
 async function buildOne(repoRoot: string, productKey: string, out: string | undefined, source: { repository: string; commit: string | null; note: string }, designPrint: boolean, channel: ChannelChoice) {
@@ -113,8 +144,9 @@ async function buildOne(repoRoot: string, productKey: string, out: string | unde
     outRoot: out ? resolve(out) : undefined,
     sourceRepository: source.repository,
     sourceCommit: source.commit,
-    build: buildInfo(repoRoot, source.commit),
+    build: buildInfo(repoRoot, source.commit, channel.channel === DEV_CHANNEL),
     channel: channel.channel,
+    ...(channel.channel === DEV_CHANNEL ? { ref: channel.ref, source: devSourceInfo(channel) } : {}),
   });
   const problems = verifyReleaseDir(built.dir);
   if (problems.length) throw new Error(`The release folder does not verify:\n${problems.join("\n")}`);
@@ -199,9 +231,9 @@ export async function main(argv: string[]): Promise<void> {
 
   switch (command) {
     case "build-release": {
-      const { positionals, options, has, repoRoot } = read(["--out", "--channel"], ["--skip-design-print"]);
+      const { positionals, options, has, repoRoot } = read(["--out", "--channel", "--branch"], ["--skip-design-print"]);
       const keys = productsFor(repoRoot, onlyProductKey(command, positionals));
-      const channel = commandChannel(options["--channel"]);
+      const channel = commandChannel(options["--channel"], process.env, options["--branch"]);
       const repository = sourceRepositoryOf(repoRoot);
       checkSourceRepository(repository, expectedRepositoryFromEnv());
       const source = { repository, ...sourceCommitFor(repoRoot) };
@@ -308,9 +340,9 @@ export async function main(argv: string[]): Promise<void> {
       return;
     }
     case "doctor": {
-      const { positionals, options, has, repoRoot } = read(["--channel"], ["--online", "--template"]);
+      const { positionals, options, has, repoRoot } = read(["--channel", "--branch"], ["--online", "--template"]);
       none(positionals);
-      const channel = commandChannel(options["--channel"]);
+      const channel = commandChannel(options["--channel"], process.env, options["--branch"]);
       await registerTypeScript(repoRoot);
       const { doctorChecks, onlineChecks } = await import("./doctor.ts");
       const results = await doctorChecks(repoRoot, { template: isTemplate(given), channel });

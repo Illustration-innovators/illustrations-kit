@@ -9,8 +9,8 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KNOWN_CHANNELS, MAIN_ENVIRONMENT, PREVIEW_BRANCH_PREFIX, PREVIEW_ENVIRONMENT, PREVIEW_ROLE_VARIABLE, channelLine, definitionKeyFor, type ChannelChoice } from "./channels.ts";
-import { checkClientWorkflows, publishCallerPreview } from "./check-workflows.ts";
+import { DEV_ENVIRONMENT, DEV_ROLE_VARIABLE, MAIN_ENVIRONMENT, PREVIEW_BRANCH_PREFIX, PREVIEW_CHANNELS, PREVIEW_ENVIRONMENT, PREVIEW_ROLE_VARIABLE, channelLine, definitionKeyFor, type ChannelChoice } from "./channels.ts";
+import { checkClientWorkflows, publishCallerDev, publishCallerPreview } from "./check-workflows.ts";
 import { hasReview, reviewedDocument, reviewTypState } from "./copy-typst.ts";
 import { importFenceProblems } from "./import-fence.ts";
 import { isObject } from "./json.ts";
@@ -43,12 +43,20 @@ export const PREVIEW_PUBLISH_VARIABLES = [PREVIEW_ROLE_VARIABLE] as const;
  *  channels' branches (recommended), or exactly the pattern preview/*,
  *  which passes with a note. Anything else is refused. */
 export const PREVIEW_ENVIRONMENT_FORMS: readonly { branches: readonly string[]; note?: string }[] = [
-  { branches: KNOWN_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`) },
+  { branches: PREVIEW_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`) },
   {
     branches: [`${PREVIEW_BRANCH_PREFIX}*`],
-    note: `Environment ${PREVIEW_ENVIRONMENT} allows preview/*: a sibling branch (preview/other) could then publish with the preview role even when ${KNOWN_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`).join(", ")} is protected (still only the names the preview role may write). Prefer listing ${KNOWN_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`).join(", ")} exactly, or add a ruleset that restricts who can create preview/** branches`,
+    note: `Environment ${PREVIEW_ENVIRONMENT} allows preview/*: a sibling branch (preview/other) could then publish with the preview role even when ${PREVIEW_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`).join(", ")} is protected (still only the names the preview role may write). Prefer listing ${PREVIEW_CHANNELS.map((c) => `${PREVIEW_BRANCH_PREFIX}${c}`).join(", ")} exactly, or add a ruleset that restricts who can create preview/** branches`,
   },
 ];
+
+/** The Dev channel's environment: every branch by pattern (* and ** / *,
+ *  type branch), never a tag, and its role variable. A repository that
+ *  calls publish-dev.yml needs the environment before its Dev role exists;
+ *  without the variable Dev publishing is skipped with a notice, so its
+ *  absence is a note, not a failure. */
+export const DEV_PUBLISH_ENVIRONMENT = DEV_ENVIRONMENT;
+export const DEV_ENVIRONMENT_FORMS: readonly { branches: readonly string[]; note?: string }[] = [{ branches: ["*", "**/*"] }];
 
 /* ---------- offline ---------- */
 
@@ -252,6 +260,11 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
   // preview environment and role variable too.
   const preview = publishCallerPreview(repoRoot);
   const variables: readonly string[] = preview ? [...PUBLISH_VARIABLES, ...PREVIEW_PUBLISH_VARIABLES] : PUBLISH_VARIABLES;
+  // A Dev caller (publish-dev.yml) needs the Dev environment; its role
+  // variable is optional until the Dev role exists.
+  const dev = publishCallerDev(repoRoot);
+  /** Whether DEFINITION_DEV_PUBLISH_ROLE_ARN exists; null when unknown. */
+  let devRoleSet: boolean | null = null;
 
   out.push(...asked("the repository variables", () => {
     // --jq keeps only the names, so no value is ever read here.
@@ -264,7 +277,16 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
         // No access to the organization's: the repository's are what is known.
       }
     }
-    return variables.map((v) => (set.has(v) ? ok(`Variable ${v} exists`) : missing(`Variable ${v} does not exist (Settings, Secrets and variables, Actions, Variables)`)));
+    const results = variables.map((v) => (set.has(v) ? ok(`Variable ${v} exists`) : missing(`Variable ${v} does not exist (Settings, Secrets and variables, Actions, Variables)`)));
+    if (dev) {
+      devRoleSet = set.has(DEV_ROLE_VARIABLE);
+      results.push(
+        set.has(DEV_ROLE_VARIABLE)
+          ? ok(`Variable ${DEV_ROLE_VARIABLE} exists`)
+          : info(`Variable ${DEV_ROLE_VARIABLE} does not exist, so branch pushes publish no Dev build (the runs say so). Set it once the Dev role exists`),
+      );
+    }
+    return results;
   }));
 
   /** One environment, which must allow deployments from exactly one of the
@@ -293,6 +315,14 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
     if (preview) {
       results.push(...environmentCheck(PREVIEW_PUBLISH_ENVIRONMENT, environments, PREVIEW_ENVIRONMENT_FORMS, "preview publishing role"));
     }
+    // A missing staging-dev is only a note while the Dev role variable is
+    // not set (nothing can publish yet), and a failure once it is (or when
+    // the variable could not be read). Wrong patterns always fail.
+    if (dev) {
+      if (!environments.includes(DEV_PUBLISH_ENVIRONMENT) && devRoleSet === false) {
+        results.push(info(`Environment ${DEV_PUBLISH_ENVIRONMENT} does not exist yet. Create it, limited to *, **/*, before the Dev publishing role exists and before ${DEV_ROLE_VARIABLE} is set`));
+      } else results.push(...environmentCheck(DEV_PUBLISH_ENVIRONMENT, environments, DEV_ENVIRONMENT_FORMS, "Dev publishing role"));
+    }
     return results;
   }));
 
@@ -304,7 +334,7 @@ export function onlineChecks(repoRoot: string, run: Run, installed: string = KIT
   // Without a ruleset on a preview branch, anyone with write access can
   // push to it, and so publish that channel's names to staging.
   if (preview) {
-    for (const channel of KNOWN_CHANNELS) {
+    for (const channel of PREVIEW_CHANNELS) {
       const previewBranch = `${PREVIEW_BRANCH_PREFIX}${channel}`;
       out.push(...asked(`the rules of ${previewBranch}`, () => {
         const rules = JSON.parse(run("gh", ["api", `repos/${repo}/rules/branches/${encodeURIComponent(previewBranch)}`])) as unknown;
