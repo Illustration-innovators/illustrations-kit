@@ -81,7 +81,7 @@ const DEV_RUNS: readonly string[] = [
     "  exit 1",
     "fi",
     'if [ "$head" != "$GITHUB_SHA" ]; then',
-    '  echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch\'s head publishes. Nothing was published."',
+    '  echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head. Nothing was published."',
     '  echo "publish=false" >> "$GITHUB_OUTPUT"',
     "  exit 0",
     "fi",
@@ -606,10 +606,22 @@ describe("the Dev publish workflow", () => {
     expect(notSetUp.steps[0]!.run).not.toMatch(/exit/);
   });
 
-  it("lets a newer push cancel the checks and build, never a publish that has started", () => {
-    expect(test.concurrency).toStrictEqual({ group: "illustrations-kit-dev-test-${{ github.ref }}", "cancel-in-progress": true });
+  it("lets a newer run cancel the checks and build of one started the same way, never a publish that has started", () => {
+    expect(test.concurrency).toStrictEqual({ group: "illustrations-kit-dev-test-${{ github.event_name }}-${{ github.ref }}", "cancel-in-progress": true });
     expect(publish.concurrency).toStrictEqual({ group: "illustrations-kit-dev-publish-${{ github.ref }}", "cancel-in-progress": false });
     expect(publish.needs).toBe("test");
+  });
+
+  it("never lets a manual run cancel a push's checks, and queues both in one publish group", () => {
+    const group = (job: Job, event: string, ref = "refs/heads/fix-rounding") => {
+      const name = (job.concurrency as { group: string }).group.replaceAll("${{ github.event_name }}", event).replaceAll("${{ github.ref }}", ref);
+      expect(name).not.toContain("${{");
+      return name;
+    };
+    expect(group(test, "workflow_dispatch")).not.toBe(group(test, "push"));
+    for (const event of ["push", "workflow_dispatch"]) expect(group(test, event, "refs/heads/other")).not.toBe(group(test, event));
+    expect(group(publish, "workflow_dispatch")).toBe(group(publish, "push"));
+    expect(group(publish, "push", "refs/heads/other")).not.toBe(group(publish, "push"));
   });
 
   it("fixes its environment and role in the file and reads no branch from the caller", () => {
@@ -729,7 +741,7 @@ describe("the Dev publish workflow", () => {
 
   it("ends green with a notice, publishing nothing, when the branch moved on or is gone, and prints no branch", () => {
     const moved = head(fix, "ok", "@other");
-    expect(moved).toMatchObject({ status: 0, output: "publish=false\n", stdout: `::notice title=Dev build not published::This run is for ${"a".repeat(40)}, but its branch is now at ${"b".repeat(40)}; the run for the branch's head publishes. Nothing was published.\n` });
+    expect(moved).toMatchObject({ status: 0, output: "publish=false\n", stdout: `::notice title=Dev build not published::This run is for ${"a".repeat(40)}, but its branch is now at ${"b".repeat(40)}. Nothing was published.\n` });
     const gone = head(fix, "ok", "404");
     expect(gone).toMatchObject({ status: 0, output: "publish=false\n", stdout: "::notice title=Dev build not published::This run's branch no longer exists (deleted, for example on merge). Nothing was published.\n" });
     for (const r of [moved, gone]) expect(r.stdout + r.stderr).not.toContain("fix-rounding");

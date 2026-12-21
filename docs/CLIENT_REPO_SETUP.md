@@ -432,7 +432,8 @@ Exactly this form: the job's `if` as shown (a manual run on `main` or a
 preview branch then starts nothing; the called workflow refuses them too),
 the six branch patterns in this order, quoted, in block
 style, no path filter, no tags, no `concurrency` (the called workflow lets a
-newer push cancel the checks but never a publish that has started);
+newer push cancel an older push's checks, never a manual run a push's, and
+nothing a publish that has started);
 `workflow_dispatch` may be left out. A repository that also holds screens
 adds `typecheck-command: npm run pdf:typecheck` and
 `test-command: npm run pdf:test` under `with`, as for `pdf-release.yml`.

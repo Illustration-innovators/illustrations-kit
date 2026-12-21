@@ -52,9 +52,13 @@
 # control, format or direction characters) and fail on one it refuses,
 # before the role is assumed.
 #
-# A newer push to the same branch cancels this run's checks and build (the
-# test job), never a publish that has started: the publish job waits for
-# the one before it. The publish job builds its own release from its own
+# A newer push to the same branch cancels an older push's checks and build
+# (the test job), and a newer manual run an older manual run's. Neither
+# cancels the other's: a push run may be the one that reports its
+# publication, which a manual run never does. No run cancels a publish that
+# has started: the publish job waits for the one before it, whichever way
+# either run was started (one waiting publish may be replaced by a newer
+# one). The publish job builds its own release from its own
 # checkout of the commit, installed with install scripts off, publishes only
 # if its commit is still the head of its branch, and checks everything before
 # the step that assumes the role. As in publish-release.yml its
@@ -115,9 +119,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # A newer push to the branch cancels these checks.
+    # A newer push to the branch cancels an older push's checks, and a newer
+    # manual run an older manual run's; the event in the group's name keeps
+    # a manual run from cancelling a push.
     concurrency:
-      group: illustrations-kit-dev-test-${{ github.ref }}
+      group: illustrations-kit-dev-test-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
       # The release target, from the branch alone, before any repository
@@ -188,8 +194,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # One publish per branch at a time; a newer push waits, and never
-    # cancels one that has started.
+    # One publish per branch at a time, pushes and manual runs together (no
+    # event in the group's name): a newer run waits, and never cancels one
+    # that has started. The first step then stops a run that was overtaken.
     concurrency:
       group: illustrations-kit-dev-publish-${{ github.ref }}
       cancel-in-progress: false
@@ -234,7 +241,7 @@ jobs:
             exit 1
           fi
           if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch's head publishes. Nothing was published."
+            echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head. Nothing was published."
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

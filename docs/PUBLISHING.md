@@ -336,12 +336,18 @@ has no Dev workflow yet: merge `main` into it first.
   missing). If the branch was deleted (for example on merge) or has moved
   on to another commit, the job ends green with the notice "Dev build not
   published" and publishes nothing; no later step, and none with
-  credentials, runs. The run for the branch's newest commit publishes. Any
-  other answer from GitHub fails the job.
-- **A newer push.** It cancels the older run's checks and build. A publish
-  that has started is never cancelled; publishes are queued per branch, so
-  an older build never lands after a newer one (a waiting publish may be
-  replaced by a newer one). A run whose commit is no longer its branch's head publishes nothing.
+  credentials, runs. Any other answer
+  from GitHub fails the job.
+- **A newer push or manual run.** A newer push cancels an older push's
+  checks and build, and a newer manual run an older manual run's; a manual
+  run never cancels a push's checks and build, nor a push a manual run's. A
+  publish that has started is never cancelled. Publishes, from pushes and
+  manual runs together, are queued per branch, and a run whose commit is no
+  longer its branch's head publishes nothing, so an older commit's build
+  never lands after a newer one's. GitHub keeps one waiting publish per
+  branch: a newer one, manual runs included, replaces it. A manual run
+  reports no publication, so while a push's publish is waiting, do not start
+  one; if it was replaced, re-run the push's run.
 - **Not set up yet.** Until the repository variable
   `DEFINITION_DEV_PUBLISH_ROLE_ARN` exists, each push only shows the notice
   "Dev build not published" (the caller passes no `dev-role-arn`, or the
