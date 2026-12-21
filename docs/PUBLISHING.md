@@ -566,3 +566,11 @@ schedule.
 Typst 0.15.1 is installed in CI by the kit's `scripts/install-typst.sh`,
 from Typst's GitHub release, with the archive's SHA-256 checked before it is
 unpacked.
+
+### Checking a Live build after a revert
+
+For each product the main publish job summary gives the stored release ID,
+whether it was published or reused, and its original build number when known.
+Match that ID in the staging portal before connecting the product. A revert
+can restore an older release even when a newer upload is still visible.
+Publishing alone leaves the current pin in place.
