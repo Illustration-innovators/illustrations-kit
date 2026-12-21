@@ -1,3 +1,4 @@
+import { publicationWriter } from "./publication.ts";
 /* Publishing releases to the staging definitions bucket.
 
    illustrations publish <releaseDir | releasesRoot> --bucket <bucket>
@@ -525,6 +526,7 @@ export function checkExistingReleaseJson(stored: Buffer, local: ReleaseManifest)
 /* ---------- publishing ---------- */
 
 export interface PublishOptions {
+  onVerified?: ReturnType<typeof publicationWriter>;
   /** A release folder, or a releases root: publishRelease needs it to hold
    *  exactly one release, publishReleases publishes every one. */
   releaseDir: string;
@@ -580,7 +582,9 @@ export function publishReleases(options: PublishOptions): PublishResult[] {
   const results: PublishResult[] = [];
   for (const [i, release] of releases.entries()) {
     try {
-      results.push(publishVerified(release, bucket, aws, log));
+      const result = publishVerified(release, bucket, aws, log);
+      options.onVerified?.(result.definitionKey, result.releaseId, result.releaseJson === "already-published");
+      results.push(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const done = releases.slice(0, i).map(label);
@@ -747,7 +751,8 @@ export async function publishCommand(target: string | undefined, args: string[],
   }
   if (!choice.publishes) throw new Error(`Not publishing: only main and preview/<channel> publish, and this is ${choice.source}`);
   const bucket = (args.includes("--bucket") ? valueOf("--bucket") : undefined) ?? env.DEFINITION_BUCKET ?? "";
-  const results = publishReleases({ releaseDir: target, bucket, expectedCommit, expectedRepository, expectedChannel: choice.channel, expectedRef: choice.ref, aws });
+  const onVerified = publicationWriter(env, "pdf", choice.ref ?? "refs/heads/main", expectedCommit, aws ?? awsCli);
+  const results = publishReleases({ onVerified, releaseDir: target, bucket, expectedCommit, expectedRepository, expectedChannel: choice.channel, expectedRef: choice.ref, aws });
   const summary = choice.channel === null
     ? results.map((r) => `- ${markdownText(liveLine(r))}\n`).join("")
     : devSummary(results);

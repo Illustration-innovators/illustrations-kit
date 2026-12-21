@@ -574,3 +574,19 @@ whether it was published or reused, and its original build number when known.
 Match that ID in the staging portal before connecting the product. A revert
 can restore an older release even when a newer upload is still visible.
 Publishing alone leaves the current pin in place.
+
+### Optional publication history
+
+Set `ILLUSTRATA_PUBLICATION_BUCKET` on the GitHub Actions branch push publish
+step only after the platform team provisions the separate staging bucket,
+scoped role permissions and reader. Leave it unset for older workflows,
+preview channels, manual dispatches and local use. Tracking requires the
+workflow and matching push identity from GitHub Actions.
+
+After verifying each component the publisher writes one version 1 record at
+`v1/<repository-id>/<live|dev>/<screen|pdf>/<release-name>/<run-id>/<attempt>.json`.
+This records the run and the stored release ID even when the bytes were reused.
+The record cannot select a build or approve it. A failed record write or
+read-back fails the publish step. The artifact can already exist. Check the
+reported ID and rerun the failed job while its commit is current. A new attempt
+has its own record. Never overwrite a record to resolve a conflict.
