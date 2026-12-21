@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { publicationWriter } from "../src/publication.ts";
 
@@ -26,7 +26,11 @@ it("writes an immutable outcome, accepts an identical retry and refuses a confli
     }
   };
   const write = publicationWriter(env, "pdf", ref, commit, aws)!;
-  write("client--dev--tool", id, false);
+  const notices = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    write("client--dev--tool", id, false);
+    expect(notices).toHaveBeenCalledWith(`::notice::illustrata-v1 pdf client--dev--tool ${id} new`);
+  } finally { notices.mockRestore(); }
   const first = body;
   expect(JSON.parse(first)).toMatchObject({ version: 1, runNumber: 13, attempt: 2, workflow: ".github/workflows/build.yml", reused: false, releaseId: id });
   write("client--dev--tool", id, true);
@@ -36,6 +40,7 @@ it("writes an immutable outcome, accepts an identical retry and refuses a confli
 it("stays off for older workflows and refuses a missing or inconsistent identity", () => {
   const aws = () => { throw new Error("unexpected call"); };
   expect(publicationWriter({}, "pdf", ref, commit, aws)).toBeUndefined();
+  expect(publicationWriter({ ILLUSTRATA_PUBLICATION_BUCKET: "" }, "pdf", ref, commit, aws)).toBeUndefined();
   for (const invalid of [{ GITHUB_REPOSITORY_ID: "" }, { GITHUB_SHA: "c".repeat(40) }, { GITHUB_EVENT_NAME: "pull_request" }, { GITHUB_RUN_ATTEMPT: "0" }]) {
     expect(() => publicationWriter({ ...env, ...invalid }, "pdf", ref, commit, aws)).toThrow("matching GitHub");
   }

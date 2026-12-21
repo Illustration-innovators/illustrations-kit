@@ -577,10 +577,12 @@ Publishing alone leaves the current pin in place.
 
 ### Optional publication history
 
+The reusable workflows forward the caller repository variable `ILLUSTRATA_PUBLICATION_BUCKET` only on Live and Dev push publish steps. An empty or absent variable disables tracking. Upgrade both the workflow and the installed toolkit before enabling it.
+
 Set `ILLUSTRATA_PUBLICATION_BUCKET` on the GitHub Actions branch push publish
 step only after the platform team provisions the separate staging bucket,
 scoped role permissions and reader. Leave it unset for older workflows,
-preview channels, manual dispatches and local use. Tracking requires the
+preview channels, manual dispatches and local use. After read-back the publisher emits a GitHub notice with the component, release ID and reuse result for comparison with the stored record. Tracking requires the
 workflow and matching push identity from GitHub Actions.
 
 After verifying each component the publisher writes one version 1 record at

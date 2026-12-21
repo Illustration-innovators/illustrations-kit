@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 // A publication is an observation. It cannot authorize a release or establish HEAD.
 export function publicationWriter(env: NodeJS.ProcessEnv, kind: "screen" | "pdf", expectedRef: string | undefined, expectedCommit: string | undefined, aws: (args: string[]) => unknown) {
   const bucket = env.ILLUSTRATA_PUBLICATION_BUCKET;
-  if (bucket === undefined) return;
+  if (bucket === undefined || bucket === "") return;
   const { GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: repositoryId, GITHUB_REF: ref,
     GITHUB_SHA: commit, GITHUB_RUN_ID: runId, GITHUB_WORKFLOW_REF: workflowRef } = env;
   const runNumber = Number(env.GITHUB_RUN_NUMBER);
@@ -57,6 +57,8 @@ export function publicationWriter(env: NodeJS.ProcessEnv, kind: "screen" | "pdf"
         record.reused = stored.reused;
       }
       if (!isDeepStrictEqual(stored, record)) throw new Error("Conflicting publication");
+      // GitHub binds the notice to this particular job and attempt.
+      console.log(`::notice::illustrata-v1 ${kind} ${name} ${releaseId} ${record.reused ? "reused" : "new"}`);
     } catch (cause) {
       throw new Error(`Release ${releaseId} uploaded but publication tracking failed for ${key}. Check the record and retry.`, { cause });
     } finally {

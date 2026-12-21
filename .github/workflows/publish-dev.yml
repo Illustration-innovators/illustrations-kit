@@ -286,4 +286,5 @@ jobs:
         if: steps.head.outputs.publish == 'true'
         env:
           DEFINITION_BUCKET: ${{ inputs.bucket }}
+          ILLUSTRATA_PUBLICATION_BUCKET: ${{ github.event_name == 'push' && vars.ILLUSTRATA_PUBLICATION_BUCKET || '' }}
         run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev

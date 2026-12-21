@@ -50,7 +50,7 @@ const PUBLISH_RUNS: readonly string[] = [
 
 /** The only environment variables that job may set, on a step. None at job
  *  or workflow level. */
-const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "PREVIEW_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "PREVIEW_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET", "ILLUSTRATA_PUBLICATION_BUCKET"];
 
 /** The only run scripts the publish job of publish-dev.yml may have,
  *  exactly. The same care as PUBLISH_RUNS. None prints the ref. */
@@ -102,7 +102,7 @@ const DEV_RUNS: readonly string[] = [
   ].join("\n"),
   'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev',
 ];
-const DEV_ENV: readonly string[] = ["GH_TOKEN", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+const DEV_ENV: readonly string[] = ["GH_TOKEN", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET", "ILLUSTRATA_PUBLICATION_BUCKET"];
 
 /** The same for the job that publishes the kit to npm. */
 const NPM_RUNS: readonly string[] = [
@@ -420,12 +420,14 @@ describe("the reusable publish workflow", () => {
     expect(preview.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && startsWith(github.ref, 'refs/heads/preview/') && inputs.preview-role-arn != ''");
   });
 
-  it("fixes each publish job's environment and role in the file, and the two jobs differ in nothing else", () => {
+  it("fixes each publish job's environment and role in the file, and limits publication tracking to push releases", () => {
     const role = (job: Job) => job.steps.find((x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@"))?.with;
     expect([publish.environment, role(publish)]).toStrictEqual(["staging-candidates", { "role-to-assume": "${{ inputs.role-arn }}", "aws-region": "${{ inputs.aws-region }}" }]);
     expect([preview.environment, role(preview)]).toStrictEqual(["staging-preview-pdfs", { "role-to-assume": "${{ inputs.preview-role-arn }}", "aws-region": "${{ inputs.aws-region }}" }]);
     const rest = (job: Job) => JSON.stringify({ ...job, name: null, if: null, environment: null, steps: job.steps.map((x) => (x.uses?.startsWith("aws-actions/") ? { ...x, with: null } : x)) });
-    expect(rest(preview)).toBe(rest(publish));
+    expect(publish.steps.at(-1)?.env?.ILLUSTRATA_PUBLICATION_BUCKET).toBe("${{ github.event_name == 'push' && vars.ILLUSTRATA_PUBLICATION_BUCKET || '' }}");
+    expect(rest(preview)).not.toContain("ILLUSTRATA_PUBLICATION_BUCKET");
+    expect(rest(preview)).toBe(JSON.stringify(JSON.parse(rest(publish)), (key, value) => key === "ILLUSTRATA_PUBLICATION_BUCKET" ? undefined : value));
     // Nothing in either reads a channel or branch from the caller.
     for (const job of [publish, preview]) expect(JSON.stringify(job)).not.toMatch(/inputs\.(channel|branch|ref)\b/);
     const check = publish.steps.find((x) => /Repository variables not set/.test(x.run ?? ""));
@@ -551,6 +553,9 @@ describe("the reusable publish workflow", () => {
 describe("the Dev publish workflow", () => {
   type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, string> };
   type Job = { name?: string; if?: string; needs?: string; permissions?: Record<string, string>; environment?: string; concurrency?: unknown; steps: Step[] };
+  it("tracks Dev push publishes only", () => {
+    expect(publish.steps.at(-1)?.env?.ILLUSTRATA_PUBLICATION_BUCKET).toBe("${{ github.event_name == 'push' && vars.ILLUSTRATA_PUBLICATION_BUCKET || '' }}");
+  });
   const text = readWorkflow("publish-dev.yml");
   const wf = parse(text) as { on: { workflow_call: { inputs: Record<string, { required?: boolean; default?: unknown }> } }; permissions: object; concurrency?: object; jobs: Record<string, Job> };
   const { "not-set-up": notSetUp, test, publish } = wf.jobs as { "not-set-up": Job; test: Job; publish: Job };
