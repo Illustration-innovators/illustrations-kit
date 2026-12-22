@@ -336,12 +336,18 @@ has no Dev workflow yet: merge `main` into it first.
   missing). If the branch was deleted (for example on merge) or has moved
   on to another commit, the job ends green with the notice "Dev build not
   published" and publishes nothing; no later step, and none with
-  credentials, runs. The run for the branch's newest commit publishes. Any
-  other answer from GitHub fails the job.
-- **A newer push.** It cancels the older run's checks and build. A publish
-  that has started is never cancelled; publishes are queued per branch, so
-  an older build never lands after a newer one (a waiting publish may be
-  replaced by a newer one). A run whose commit is no longer its branch's head publishes nothing.
+  credentials, runs. Any other answer
+  from GitHub fails the job.
+- **A newer push or manual run.** A newer push cancels an older push's
+  checks and build, and a newer manual run an older manual run's; a manual
+  run never cancels a push's checks and build, nor a push a manual run's. A
+  publish that has started is never cancelled. Publishes, from pushes and
+  manual runs together, are queued per branch, and a run whose commit is no
+  longer its branch's head publishes nothing, so an older commit's build
+  never lands after a newer one's. GitHub keeps one waiting publish per
+  branch: a newer one, manual runs included, replaces it. A manual run
+  reports no publication, so while a push's publish is waiting, do not start
+  one; if it was replaced, re-run the push's run.
 - **Not set up yet.** Until the repository variable
   `DEFINITION_DEV_PUBLISH_ROLE_ARN` exists, each push only shows the notice
   "Dev build not published" (the caller passes no `dev-role-arn`, or the
@@ -566,3 +572,29 @@ schedule.
 Typst 0.15.1 is installed in CI by the kit's `scripts/install-typst.sh`,
 from Typst's GitHub release, with the archive's SHA-256 checked before it is
 unpacked.
+
+### Checking a Live build after a revert
+
+For each product the main publish job summary gives the stored release ID,
+whether it was published or reused, and its original build number when known.
+Match that ID in the staging portal before connecting the product. A revert
+can restore an older release even when a newer upload is still visible.
+Publishing alone leaves the current pin in place.
+
+### Optional publication history
+
+The reusable workflows forward the caller repository variable `ILLUSTRATA_PUBLICATION_BUCKET` only on Live and Dev push publish steps. An empty or absent variable disables tracking. Upgrade both the workflow and the installed toolkit before enabling it.
+
+Set `ILLUSTRATA_PUBLICATION_BUCKET` on the GitHub Actions branch push publish
+step only after the platform team provisions the separate staging bucket,
+scoped role permissions and reader. Leave it unset for older workflows,
+preview channels, manual dispatches and local use. After read-back the publisher emits a GitHub notice with the component, release ID and reuse result for comparison with the stored record. Tracking requires the
+workflow and matching push identity from GitHub Actions.
+
+After verifying each component the publisher writes one version 1 record at
+`v1/<repository-id>/<live|dev>/<screen|pdf>/<release-name>/<run-id>/<attempt>.json`.
+This records the run and the stored release ID even when the bytes were reused.
+The record cannot select a build or approve it. A failed record write or
+read-back fails the publish step. The artifact can already exist. Check the
+reported ID and rerun the failed job while its commit is current. A new attempt
+has its own record. Never overwrite a record to resolve a conflict.

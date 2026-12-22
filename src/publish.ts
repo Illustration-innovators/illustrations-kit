@@ -1,3 +1,4 @@
+import { publicationWriter } from "./publication.ts";
 /* Publishing releases to the staging definitions bucket.
 
    illustrations publish <releaseDir | releasesRoot> --bucket <bucket>
@@ -525,6 +526,7 @@ export function checkExistingReleaseJson(stored: Buffer, local: ReleaseManifest)
 /* ---------- publishing ---------- */
 
 export interface PublishOptions {
+  onVerified?: ReturnType<typeof publicationWriter>;
   /** A release folder, or a releases root: publishRelease needs it to hold
    *  exactly one release, publishReleases publishes every one. */
   releaseDir: string;
@@ -552,6 +554,8 @@ export interface PublishResult {
   alreadyThere: number;
   /** "uploaded", or "already-published" when release.json was there before. */
   releaseJson: "uploaded" | "already-published";
+  /** For a plain release, the build number in the verified stored manifest. */
+  liveBuild?: number | null;
   /** Dev releases only: the branch's ref, and, when release.json was
    *  already there, the build number it records (null when it has none). */
   dev?: { ref: string; sameAsBuild?: number | null };
@@ -578,7 +582,9 @@ export function publishReleases(options: PublishOptions): PublishResult[] {
   const results: PublishResult[] = [];
   for (const [i, release] of releases.entries()) {
     try {
-      results.push(publishVerified(release, bucket, aws, log));
+      const result = publishVerified(release, bucket, aws, log);
+      options.onVerified?.(result.definitionKey, result.releaseId, result.releaseJson === "already-published");
+      results.push(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const done = releases.slice(0, i).map(label);
@@ -657,7 +663,7 @@ function publishVerified(release: VerifiedRelease, bucket: string, aws: AwsCli, 
     log(`already there  release.json (published earlier from ${existing.sourceCommit ?? "an unknown commit"}${existing.build ? `, run ${existing.build.runId}` : ""})`);
   }
 
-  log(`Published ${manifest.definitionKey} release ${manifest.releaseId} to s3://${bucket}/${prefix}`);
+  log(`${earlier ? "Reused" : "Published"} ${manifest.definitionKey} release ${manifest.releaseId} to s3://${bucket}/${prefix}`);
   const out: PublishResult = { definitionKey: manifest.definitionKey, releaseId: manifest.releaseId, prefix, uploaded, alreadyThere, releaseJson: releaseJsonState };
   if (manifestChannel(manifest) === DEV_CHANNEL) {
     const ref = manifest.source!.ref;
@@ -666,8 +672,18 @@ function publishVerified(release: VerifiedRelease, bucket: string, aws: AwsCli, 
     else log(`Nothing was registered or activated. ${switchLine(ref)}`);
     return out;
   }
+  if (manifestChannel(manifest) === null) {
+    out.liveBuild = (earlier ?? manifest).build?.number ?? null;
+    log(liveLine(out));
+  }
   log("Nothing was registered or activated. Register it in the staging admin portal.");
   return out;
+}
+
+function liveLine(result: PublishResult): string {
+  const action = result.releaseJson === "uploaded" ? "Published" : "Reused";
+  const build = result.liveBuild == null ? "" : ` (build ${result.liveBuild})`;
+  return `${action} ${result.definitionKey} release ${result.releaseId}${build}. Confirm this release ID in the staging portal.`;
 }
 
 /* ---------- Dev messages ---------- */
@@ -735,7 +751,10 @@ export async function publishCommand(target: string | undefined, args: string[],
   }
   if (!choice.publishes) throw new Error(`Not publishing: only main and preview/<channel> publish, and this is ${choice.source}`);
   const bucket = (args.includes("--bucket") ? valueOf("--bucket") : undefined) ?? env.DEFINITION_BUCKET ?? "";
-  const results = publishReleases({ releaseDir: target, bucket, expectedCommit, expectedRepository, expectedChannel: choice.channel, expectedRef: choice.ref, aws });
-  const summary = devSummary(results);
+  const onVerified = publicationWriter(env, "pdf", choice.ref ?? "refs/heads/main", expectedCommit, aws ?? awsCli);
+  const results = publishReleases({ onVerified, releaseDir: target, bucket, expectedCommit, expectedRepository, expectedChannel: choice.channel, expectedRef: choice.ref, aws });
+  const summary = choice.channel === null
+    ? results.map((r) => `- ${markdownText(liveLine(r))}\n`).join("")
+    : devSummary(results);
   if (summary && env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
 }

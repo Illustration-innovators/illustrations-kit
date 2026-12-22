@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { jsonText } from "../src/fixtures.ts";
-import { CACHE_CONTROL, expectedCommitFromEnv, findReleaseDir, findReleaseDirs, loadVerifiedRelease, loadVerifiedReleases, parseCanonicalReleaseJson, publishRelease, publishReleases } from "../src/publish.ts";
+import { CACHE_CONTROL, expectedCommitFromEnv, findReleaseDir, findReleaseDirs, loadVerifiedRelease, loadVerifiedReleases, parseCanonicalReleaseJson, publishCommand, publishRelease, publishReleases } from "../src/publish.ts";
 import { buildRelease, type ReleaseManifest } from "../src/release.ts";
 import { fakeS3 } from "./fake-s3.ts";
-import { SOURCE_REPOSITORY } from "./helpers.ts";
+import { projectCopy, SOURCE_REPOSITORY } from "./helpers.ts";
 import { runsKey, runsRoot, sampleKey, sampleRoot } from "./sample-product.ts";
 
 const COMMIT = "a".repeat(40);
@@ -100,6 +100,40 @@ describe("publishing a release", () => {
     const result = publish();
     expect(result.releaseJson).toBe("already-published");
     expect(s3.objects.get(`${prefix()}release.json`)!.body.toString()).toBe(jsonText(earlier));
+  });
+
+  it("reports the stored Live build after a revert, without replacing its metadata", async () => {
+    const earlier = { ...manifestOf(releaseDir()), sourceCommit: OTHER_COMMIT, build: { number: 3, runId: "999", builtAt: "2026-11-16T00:00:00Z", summary: "Earlier build" } };
+    const key = `${prefix()}release.json`;
+    const project = projectCopy(sampleRoot);
+    const summary = join(work, "summary.md");
+    const send = (dir: string) => publishCommand(dir, ["--bucket", s3.bucket], { GITHUB_STEP_SUMMARY: summary }, s3.aws);
+    try {
+      const build = () => buildRelease({ repoRoot: project, productKey: sampleKey, outRoot: join(work, "other"), sourceRepository: SOURCE_REPOSITORY, sourceCommit: OTHER_COMMIT, build: earlier.build! });
+      const a = await build();
+      expect(a.manifest.releaseId).toBe(releaseId);
+      await send(a.dir);
+      await send(a.dir);
+      const source = join(project, "products", sampleKey, "documents", "illustration", "main.typ");
+      writeFileSync(source, readFileSync(source, "utf8") + "\n// another revision\n");
+      const b = await build();
+      expect(b.manifest.releaseId).not.toBe(releaseId);
+      await send(b.dir);
+      await send(releaseDir());
+      const lines = readFileSync(summary, "utf8").trim().split("\n");
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toContain("Published");
+      expect(lines[1]).toContain("Reused");
+      expect(lines[2]).toContain(b.manifest.releaseId);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+    const message = readFileSync(summary, "utf8").trim().split("\n").at(-1)!;
+    expect(message).toContain("Reused");
+    expect(message).toContain(releaseId);
+    expect(message).toContain("build 3");
+    expect(message).not.toContain("build 7");
+    expect(s3.objects.get(key)!.body.toString()).toBe(jsonText(earlier));
   });
 
   it("fails when a different release.json is already published for the release ID", () => {

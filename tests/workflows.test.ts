@@ -50,7 +50,7 @@ const PUBLISH_RUNS: readonly string[] = [
 
 /** The only environment variables that job may set, on a step. None at job
  *  or workflow level. */
-const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "PREVIEW_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+const PUBLISH_ENV: readonly string[] = ["ROLE_ARN", "PREVIEW_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET", "ILLUSTRATA_PUBLICATION_BUCKET"];
 
 /** The only run scripts the publish job of publish-dev.yml may have,
  *  exactly. The same care as PUBLISH_RUNS. None prints the ref. */
@@ -81,7 +81,7 @@ const DEV_RUNS: readonly string[] = [
     "  exit 1",
     "fi",
     'if [ "$head" != "$GITHUB_SHA" ]; then',
-    '  echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head; the run for the branch\'s head publishes. Nothing was published."',
+    '  echo "::notice title=Dev build not published::This run is for $GITHUB_SHA, but its branch is now at $head. Nothing was published."',
     '  echo "publish=false" >> "$GITHUB_OUTPUT"',
     "  exit 0",
     "fi",
@@ -102,7 +102,7 @@ const DEV_RUNS: readonly string[] = [
   ].join("\n"),
   'npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET" --channel dev',
 ];
-const DEV_ENV: readonly string[] = ["GH_TOKEN", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET"];
+const DEV_ENV: readonly string[] = ["GH_TOKEN", "DEV_ROLE_ARN", "AWS_REGION_NAME", "BUCKET", "DEFINITION_BUCKET", "ILLUSTRATA_PUBLICATION_BUCKET"];
 
 /** The same for the job that publishes the kit to npm. */
 const NPM_RUNS: readonly string[] = [
@@ -420,12 +420,14 @@ describe("the reusable publish workflow", () => {
     expect(preview.if).toBe("vars.DEFINITION_PUBLISH_ENABLED == 'true' && startsWith(github.ref, 'refs/heads/preview/') && inputs.preview-role-arn != ''");
   });
 
-  it("fixes each publish job's environment and role in the file, and the two jobs differ in nothing else", () => {
+  it("fixes each publish job's environment and role in the file, and limits publication tracking to push releases", () => {
     const role = (job: Job) => job.steps.find((x) => x.uses?.startsWith("aws-actions/configure-aws-credentials@"))?.with;
     expect([publish.environment, role(publish)]).toStrictEqual(["staging-candidates", { "role-to-assume": "${{ inputs.role-arn }}", "aws-region": "${{ inputs.aws-region }}" }]);
     expect([preview.environment, role(preview)]).toStrictEqual(["staging-preview-pdfs", { "role-to-assume": "${{ inputs.preview-role-arn }}", "aws-region": "${{ inputs.aws-region }}" }]);
     const rest = (job: Job) => JSON.stringify({ ...job, name: null, if: null, environment: null, steps: job.steps.map((x) => (x.uses?.startsWith("aws-actions/") ? { ...x, with: null } : x)) });
-    expect(rest(preview)).toBe(rest(publish));
+    expect(publish.steps.at(-1)?.env?.ILLUSTRATA_PUBLICATION_BUCKET).toBe("${{ github.event_name == 'push' && vars.ILLUSTRATA_PUBLICATION_BUCKET || '' }}");
+    expect(rest(preview)).not.toContain("ILLUSTRATA_PUBLICATION_BUCKET");
+    expect(rest(preview)).toBe(JSON.stringify(JSON.parse(rest(publish)), (key, value) => key === "ILLUSTRATA_PUBLICATION_BUCKET" ? undefined : value));
     // Nothing in either reads a channel or branch from the caller.
     for (const job of [publish, preview]) expect(JSON.stringify(job)).not.toMatch(/inputs\.(channel|branch|ref)\b/);
     const check = publish.steps.find((x) => /Repository variables not set/.test(x.run ?? ""));
@@ -551,6 +553,9 @@ describe("the reusable publish workflow", () => {
 describe("the Dev publish workflow", () => {
   type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, string> };
   type Job = { name?: string; if?: string; needs?: string; permissions?: Record<string, string>; environment?: string; concurrency?: unknown; steps: Step[] };
+  it("tracks Dev push publishes only", () => {
+    expect(publish.steps.at(-1)?.env?.ILLUSTRATA_PUBLICATION_BUCKET).toBe("${{ github.event_name == 'push' && vars.ILLUSTRATA_PUBLICATION_BUCKET || '' }}");
+  });
   const text = readWorkflow("publish-dev.yml");
   const wf = parse(text) as { on: { workflow_call: { inputs: Record<string, { required?: boolean; default?: unknown }> } }; permissions: object; concurrency?: object; jobs: Record<string, Job> };
   const { "not-set-up": notSetUp, test, publish } = wf.jobs as { "not-set-up": Job; test: Job; publish: Job };
@@ -601,10 +606,22 @@ describe("the Dev publish workflow", () => {
     expect(notSetUp.steps[0]!.run).not.toMatch(/exit/);
   });
 
-  it("lets a newer push cancel the checks and build, never a publish that has started", () => {
-    expect(test.concurrency).toStrictEqual({ group: "illustrations-kit-dev-test-${{ github.ref }}", "cancel-in-progress": true });
+  it("lets a newer run cancel the checks and build of one started the same way, never a publish that has started", () => {
+    expect(test.concurrency).toStrictEqual({ group: "illustrations-kit-dev-test-${{ github.event_name }}-${{ github.ref }}", "cancel-in-progress": true });
     expect(publish.concurrency).toStrictEqual({ group: "illustrations-kit-dev-publish-${{ github.ref }}", "cancel-in-progress": false });
     expect(publish.needs).toBe("test");
+  });
+
+  it("never lets a manual run cancel a push's checks, and queues both in one publish group", () => {
+    const group = (job: Job, event: string, ref = "refs/heads/fix-rounding") => {
+      const name = (job.concurrency as { group: string }).group.replaceAll("${{ github.event_name }}", event).replaceAll("${{ github.ref }}", ref);
+      expect(name).not.toContain("${{");
+      return name;
+    };
+    expect(group(test, "workflow_dispatch")).not.toBe(group(test, "push"));
+    for (const event of ["push", "workflow_dispatch"]) expect(group(test, event, "refs/heads/other")).not.toBe(group(test, event));
+    expect(group(publish, "workflow_dispatch")).toBe(group(publish, "push"));
+    expect(group(publish, "push", "refs/heads/other")).not.toBe(group(publish, "push"));
   });
 
   it("fixes its environment and role in the file and reads no branch from the caller", () => {
@@ -724,7 +741,7 @@ describe("the Dev publish workflow", () => {
 
   it("ends green with a notice, publishing nothing, when the branch moved on or is gone, and prints no branch", () => {
     const moved = head(fix, "ok", "@other");
-    expect(moved).toMatchObject({ status: 0, output: "publish=false\n", stdout: `::notice title=Dev build not published::This run is for ${"a".repeat(40)}, but its branch is now at ${"b".repeat(40)}; the run for the branch's head publishes. Nothing was published.\n` });
+    expect(moved).toMatchObject({ status: 0, output: "publish=false\n", stdout: `::notice title=Dev build not published::This run is for ${"a".repeat(40)}, but its branch is now at ${"b".repeat(40)}. Nothing was published.\n` });
     const gone = head(fix, "ok", "404");
     expect(gone).toMatchObject({ status: 0, output: "publish=false\n", stdout: "::notice title=Dev build not published::This run's branch no longer exists (deleted, for example on merge). Nothing was published.\n" });
     for (const r of [moved, gone]) expect(r.stdout + r.stderr).not.toContain("fix-rounding");

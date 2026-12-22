@@ -276,6 +276,7 @@ jobs:
       - name: Publish
         env:
           DEFINITION_BUCKET: ${{ inputs.bucket }}
+          ILLUSTRATA_PUBLICATION_BUCKET: ${{ github.event_name == 'push' && vars.ILLUSTRATA_PUBLICATION_BUCKET || '' }}
         run: npx --no-install illustrations publish "$RUNNER_TEMP/releases" --bucket "$DEFINITION_BUCKET"
 
   # The same job as publish, for a preview branch: only its if, its
